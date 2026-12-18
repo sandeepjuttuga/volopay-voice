@@ -3,7 +3,7 @@
 //! backend, which exposes the same OpenAI-style paths, holds the Groq key and logs usage.
 
 use crate::settings::{Cleanup, Settings};
-use anyhow::{anyhow, Context, Result};
+use anyhow::{anyhow, Result};
 use reqwest::multipart::{Form, Part};
 use serde_json::json;
 use std::time::Duration;
@@ -35,9 +35,40 @@ impl Auth {
 
 pub fn client() -> reqwest::Client {
     reqwest::Client::builder()
-        .timeout(Duration::from_secs(30))
+        .connect_timeout(Duration::from_secs(8))
+        .timeout(Duration::from_secs(45))
+        // Servers drop idle connections; don't reuse one that has sat around and may be dead.
+        .pool_idle_timeout(Duration::from_secs(15))
+        .tcp_keepalive(Duration::from_secs(20))
         .build()
         .expect("http client")
+}
+
+/// Send a request, retrying twice on network errors (dropped connection, timeout,
+/// Wi-Fi blip). `make` builds a fresh request each time because a body can be sent only once.
+async fn send_with_retry<F>(make: F, what: &str) -> Result<reqwest::Response>
+where
+    F: Fn() -> Result<reqwest::RequestBuilder>,
+{
+    let mut last = None;
+    for attempt in 0..3u32 {
+        if attempt > 0 {
+            tokio::time::sleep(Duration::from_millis(400 * attempt as u64)).await;
+        }
+        match make()?.send().await {
+            Ok(res) => return Ok(res),
+            Err(e) => last = Some(e),
+        }
+    }
+    let e = last.expect("at least one attempt");
+    let _ = what;
+    Err(anyhow!(if e.is_timeout() {
+        "Server too slow. Try again"
+    } else if e.is_connect() {
+        "No internet connection. Try again"
+    } else {
+        "Connection dropped. Try again"
+    }))
 }
 
 pub async fn transcribe(
@@ -46,26 +77,27 @@ pub async fn transcribe(
     settings: &Settings,
     wav: Vec<u8>,
 ) -> Result<String> {
-    let mut form = Form::new()
-        .part("file", Part::bytes(wav).file_name("audio.wav").mime_str("audio/wav")?)
-        .text("model", settings.stt_model.clone())
-        .text("response_format", "json")
-        .text("temperature", "0");
     let prompt = settings.whisper_prompt();
-    if !prompt.is_empty() {
-        form = form.text("prompt", prompt);
-    }
-    if let Some(lang) = &settings.language {
-        form = form.text("language", lang.clone());
-    }
+    let make_form = || -> Result<Form> {
+        let mut form = Form::new()
+            .part("file", Part::bytes(wav.clone()).file_name("audio.wav").mime_str("audio/wav")?)
+            .text("model", settings.stt_model.clone())
+            .text("response_format", "json")
+            .text("temperature", "0");
+        if !prompt.is_empty() {
+            form = form.text("prompt", prompt.clone());
+        }
+        if let Some(lang) = &settings.language {
+            form = form.text("language", lang.clone());
+        }
+        Ok(form)
+    };
 
-    let res = http
-        .post(auth.url("/audio/transcriptions"))
-        .bearer_auth(auth.bearer())
-        .multipart(form)
-        .send()
-        .await
-        .context("could not reach the speech service")?;
+    let res = send_with_retry(
+        || Ok(http.post(auth.url("/audio/transcriptions")).bearer_auth(auth.bearer()).multipart(make_form()?)),
+        "speech service",
+    )
+    .await?;
     let status = res.status();
     let body: serde_json::Value = res.json().await.unwrap_or_default();
     if status == reqwest::StatusCode::UNAUTHORIZED {
@@ -116,10 +148,7 @@ pub async fn command(
 }
 
 async fn chat(http: &reqwest::Client, auth: &Auth, settings: &Settings, system: &str, user: &str) -> Result<String> {
-    let res = http
-        .post(auth.url("/chat/completions"))
-        .bearer_auth(auth.bearer())
-        .json(&json!({
+    let payload = json!({
             "model": settings.llm_model,
             "temperature": 0.2,
             "max_completion_tokens": 4096,
@@ -129,10 +158,12 @@ async fn chat(http: &reqwest::Client, auth: &Auth, settings: &Settings, system: 
                 {"role": "system", "content": system},
                 {"role": "user", "content": user}
             ]
-        }))
-        .send()
-        .await
-        .context("could not reach the cleanup service")?;
+        });
+    let res = send_with_retry(
+        || Ok(http.post(auth.url("/chat/completions")).bearer_auth(auth.bearer()).json(&payload)),
+        "cleanup service",
+    )
+    .await?;
     let status = res.status();
     let body: serde_json::Value = res.json().await.unwrap_or_default();
     if !status.is_success() {

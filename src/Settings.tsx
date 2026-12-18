@@ -46,7 +46,7 @@ export default function SettingsApp() {
     await invoke("save_settings", { settings: next });
   };
 
-  if (!settings) return null;
+  if (!settings) return <div style={{ padding: 24, color: "#555" }}>Loading…</div>;
 
   return (
     <div className="window">
@@ -63,7 +63,7 @@ export default function SettingsApp() {
             {t.id === "account" && !hasKey && <span className="badge">Needed</span>}
           </button>
         ))}
-        <div className="version">Version 0.2.0</div>
+        <div className="version">Version {__APP_VERSION__}</div>
       </nav>
       <main className="content">
         {tab === "general" && <General settings={settings} save={save} />}

@@ -27,6 +27,7 @@ enigo = "0.2"
 rdev = "0.5"
 keyring = { version = "3", features = ["windows-native", "apple-native", "sync-secret-service"] }
 chrono = { version = "0.4", features = ["serde"] }
+active-win-pos-rs = "0.11"
 
 [profile.release]
 codegen-units = 1

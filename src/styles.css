@@ -82,3 +82,12 @@ td { padding: 9px 14px; border-top: 1px solid #eef0f3; }
 .history li { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
 .history p { margin: 0 0 6px; font-size: 14px; line-height: 1.5; white-space: pre-wrap; }
 .meta { display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: #6b7080; }
+.grow { flex: 1; }
+.grow input { width: 100%; }
+.clip { max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mode-card { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+.mode-head { display: flex; justify-content: space-between; gap: 12px; }
+.mode-card textarea { font: inherit; font-size: 13px; border: 1px solid #d5d7de; border-radius: 8px; padding: 8px 10px; min-height: 52px; resize: vertical; }
+.note { background: var(--accent-soft); color: var(--accent-ink); border-radius: 10px; padding: 12px 14px; font-size: 13px; line-height: 1.5; }
+.error { color: #b42318; font-size: 13px; }
+.small { font-size: 12px; }

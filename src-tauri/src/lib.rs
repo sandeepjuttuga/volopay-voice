@@ -2,8 +2,10 @@ mod audio;
 mod groq;
 mod history;
 mod hotkey;
+mod modes;
 mod paste;
 mod settings;
+mod team;
 
 use history::HistoryItem;
 use hotkey::HotkeyEvent;
@@ -26,15 +28,49 @@ pub struct AppState {
     hotkey: Arc<Mutex<settings::Hotkey>>,
     history: Mutex<Vec<HistoryItem>>,
     recorder: Mutex<Option<audio::Recorder>>,
+    /// What the hotkey started: a dictation or a voice command, and the app in focus then.
+    session: Mutex<Option<Session>>,
+    team: Mutex<team::TeamConfig>,
     http: reqwest::Client,
     config_dir: PathBuf,
     data_dir: PathBuf,
 }
 
+#[derive(Clone, Debug)]
+struct Session {
+    command: bool,
+    focused: modes::FocusedApp,
+}
+
+impl AppState {
+    /// Personal settings merged with the team's shared dictionary, snippets and modes.
+    fn effective_settings(&self) -> Settings {
+        let mut s = self.settings.lock().unwrap().clone();
+        let t = self.team.lock().unwrap();
+        for d in &t.dictionary {
+            if !s.dictionary.iter().any(|x| x.word.eq_ignore_ascii_case(&d.word)) {
+                s.dictionary.push(d.clone());
+            }
+        }
+        for sn in &t.snippets {
+            if !s.snippets.iter().any(|x| x.trigger.eq_ignore_ascii_case(&sn.trigger)) {
+                s.snippets.push(sn.clone());
+            }
+        }
+        if !t.modes.is_empty() {
+            s.modes = t.modes.clone();
+        }
+        if let Some(m) = &t.llm_model {
+            s.llm_model = m.clone();
+        }
+        s
+    }
+}
+
 #[derive(Clone, Serialize)]
 #[serde(tag = "state", rename_all = "lowercase")]
 enum Pill {
-    Listening,
+    Listening { command: bool, mode: Option<String> },
     Processing,
     Done { words: usize, ms: u64 },
     Problem { message: String },
@@ -48,7 +84,7 @@ fn set_pill(app: &AppHandle, pill: Pill) {
             Pill::Hidden => {
                 let _ = w.hide();
             }
-            Pill::Listening => {
+            Pill::Listening { .. } => {
                 place_pill(&w);
                 let _ = w.show();
             }
@@ -81,19 +117,28 @@ fn hide_pill_later(app: AppHandle, after: Duration) {
 fn on_hotkey(app: &AppHandle, ev: HotkeyEvent) {
     let state = app.state::<AppState>();
     match ev {
-        HotkeyEvent::Start => {
+        HotkeyEvent::Start | HotkeyEvent::StartCommand => {
             let mut rec = state.recorder.lock().unwrap();
             if rec.is_some() {
                 return;
             }
+            let command = ev == HotkeyEvent::StartCommand;
+            let focused = modes::focused_app();
+            let settings = state.effective_settings();
+            let mode = if settings.modes_enabled && !command {
+                modes::pick(&settings.modes, &focused).map(|m| m.name.clone())
+            } else {
+                None
+            };
             match audio::Recorder::start() {
                 Ok(r) => {
                     spawn_level_feed(app.clone(), r.level.clone());
                     *rec = Some(r);
-                    set_pill(app, Pill::Listening);
+                    *state.session.lock().unwrap() = Some(Session { command, focused });
+                    set_pill(app, Pill::Listening { command, mode });
                 }
                 Err(e) => {
-                    set_pill(app, Pill::Listening);
+                    set_pill(app, Pill::Listening { command, mode: None });
                     set_pill(app, Pill::Problem { message: format!("Microphone: {e}") });
                     hide_pill_later(app.clone(), Duration::from_secs(3));
                 }
@@ -108,6 +153,10 @@ fn on_hotkey(app: &AppHandle, ev: HotkeyEvent) {
         HotkeyEvent::Finish => {
             let Some(r) = state.recorder.lock().unwrap().take() else { return };
             let recording = r.stop();
+            let session = state.session.lock().unwrap().take().unwrap_or(Session {
+                command: false,
+                focused: modes::FocusedApp::default(),
+            });
             if recording.seconds() < MIN_SECONDS {
                 set_pill(app, Pill::Hidden);
                 return;
@@ -116,7 +165,7 @@ fn on_hotkey(app: &AppHandle, ev: HotkeyEvent) {
             let app = app.clone();
             tauri::async_runtime::spawn(async move {
                 let started = Instant::now();
-                match process(&app, recording).await {
+                match process(&app, recording, session).await {
                     Ok(Some(text)) => {
                         let ms = started.elapsed().as_millis() as u64;
                         set_pill(&app, Pill::Done { words: text.split_whitespace().count(), ms });
@@ -144,24 +193,48 @@ fn spawn_level_feed(app: AppHandle, level: Arc<std::sync::atomic::AtomicU32>) {
     });
 }
 
-async fn process(app: &AppHandle, recording: audio::Recording) -> anyhow::Result<Option<String>> {
+async fn process(app: &AppHandle, recording: audio::Recording, session: Session) -> anyhow::Result<Option<String>> {
     let state = app.state::<AppState>();
-    let settings = state.settings.lock().unwrap().clone();
-    let Some(key) = settings::get_api_key() else {
+    let settings = state.effective_settings();
+    let Some(auth) = settings::auth(&settings) else {
         show_settings(app);
-        anyhow::bail!("Add your Groq API key in Settings");
+        anyhow::bail!("Add your Groq API key or join your team in Settings");
     };
     let started = Instant::now();
+
+    // A voice command needs the selected text; grab it before anything else changes focus.
+    let selected = if session.command {
+        let sel = tauri::async_runtime::spawn_blocking(paste::copy_selection).await??;
+        if sel.is_none() {
+            anyhow::bail!("Select some text first, then hold Shift + your key");
+        }
+        sel
+    } else {
+        None
+    };
+
     let wav = audio::to_wav_16k(&recording)?;
-    let raw = groq::transcribe(&state.http, &key, &settings, wav).await?;
+    let raw = groq::transcribe(&state.http, &auth, &settings, wav).await?;
     if raw.is_empty() {
         return Ok(None);
     }
-    let text = if settings.raw_mode {
+
+    let text = if let Some(selected) = selected {
+        groq::command(&state.http, &auth, &settings, &raw, &selected).await?
+    } else if let Some(snippet) = settings.match_snippet(&raw) {
+        snippet
+    } else if settings.raw_mode {
         raw.clone()
     } else {
+        let style = if settings.modes_enabled {
+            modes::pick(&settings.modes, &session.focused).map(|m| m.style.clone())
+        } else {
+            None
+        };
         // If cleanup fails, paste the raw transcript rather than lose the dictation.
-        groq::cleanup(&state.http, &key, &settings, &raw).await.unwrap_or_else(|_| raw.clone())
+        groq::cleanup(&state.http, &auth, &settings, &raw, style.as_deref())
+            .await
+            .unwrap_or_else(|_| raw.clone())
     };
 
     let method = settings.paste_method.clone();
@@ -189,6 +262,27 @@ async fn process(app: &AppHandle, recording: audio::Recording) -> anyhow::Result
     Ok(Some(text))
 }
 
+/// Pull the team's shared dictionary, snippets and modes now and every 15 minutes.
+fn spawn_team_sync(app: AppHandle) {
+    tauri::async_runtime::spawn(async move {
+        loop {
+            sync_team(&app).await;
+            tokio::time::sleep(Duration::from_secs(15 * 60)).await;
+        }
+    });
+}
+
+async fn sync_team(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    let server = state.settings.lock().unwrap().team_server.clone();
+    if let (Some(base), Some(token)) = (server, settings::get_team_token()) {
+        if let Ok(cfg) = team::fetch_config(&state.http, &base, &token).await {
+            *state.team.lock().unwrap() = cfg;
+            let _ = app.emit("settings-changed", ());
+        }
+    }
+}
+
 fn show_settings(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("settings") {
         let _ = w.show();
@@ -205,7 +299,13 @@ fn get_settings(state: tauri::State<AppState>) -> Settings {
 }
 
 #[tauri::command]
-fn save_settings(app: AppHandle, state: tauri::State<AppState>, settings: Settings) -> Result<(), String> {
+fn save_settings(app: AppHandle, state: tauri::State<AppState>, mut settings: Settings) -> Result<(), String> {
+    {
+        // The settings window never edits team membership; keep what's stored.
+        let current = state.settings.lock().unwrap();
+        settings.team_server = current.team_server.clone();
+        settings.team_user = current.team_user.clone();
+    }
     settings::save(&state.config_dir, &settings).map_err(|e| e.to_string())?;
     *state.hotkey.lock().unwrap() = settings.hotkey.clone();
     let autolaunch = app.autolaunch();
@@ -216,13 +316,58 @@ fn save_settings(app: AppHandle, state: tauri::State<AppState>, settings: Settin
 }
 
 #[tauri::command]
-fn has_api_key() -> bool {
-    settings::get_api_key().is_some()
+fn has_api_key(state: tauri::State<AppState>) -> bool {
+    settings::auth(&state.settings.lock().unwrap()).is_some()
 }
 
 #[tauri::command]
 fn set_api_key(key: String) -> Result<(), String> {
     settings::set_api_key(&key).map_err(|e| e.to_string())
+}
+
+#[derive(Serialize)]
+struct TeamStatus {
+    joined: bool,
+    server: Option<String>,
+    name: Option<String>,
+    team: team::TeamConfig,
+}
+
+#[tauri::command]
+fn team_status(state: tauri::State<AppState>) -> TeamStatus {
+    let s = state.settings.lock().unwrap();
+    TeamStatus {
+        joined: s.team_server.is_some() && settings::get_team_token().is_some(),
+        server: s.team_server.clone(),
+        name: s.team_user.clone(),
+        team: state.team.lock().unwrap().clone(),
+    }
+}
+
+#[tauri::command]
+async fn join_team(app: AppHandle, link: String) -> Result<String, String> {
+    let state = app.state::<AppState>();
+    let (base, code) = team::parse_invite(&link).map_err(|e| e.to_string())?;
+    let joined = team::join(&state.http, &base, &code).await.map_err(|e| e.to_string())?;
+    settings::set_team_token(Some(&joined.token)).map_err(|e| e.to_string())?;
+    {
+        let mut s = state.settings.lock().unwrap();
+        s.team_server = Some(base);
+        s.team_user = Some(joined.name.clone());
+        settings::save(&state.config_dir, &s).map_err(|e| e.to_string())?;
+    }
+    sync_team(&app).await;
+    Ok(joined.name)
+}
+
+#[tauri::command]
+fn leave_team(state: tauri::State<AppState>) -> Result<(), String> {
+    settings::set_team_token(None).map_err(|e| e.to_string())?;
+    let mut s = state.settings.lock().unwrap();
+    s.team_server = None;
+    s.team_user = None;
+    *state.team.lock().unwrap() = team::TeamConfig::default();
+    settings::save(&state.config_dir, &s).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -246,13 +391,15 @@ pub fn run() {
             let data_dir = app.path().app_data_dir()?;
             let settings = settings::load(&config_dir);
             let hotkey = Arc::new(Mutex::new(settings.hotkey.clone()));
-            let first_run = settings::get_api_key().is_none();
+            let first_run = settings::auth(&settings).is_none();
 
             app.manage(AppState {
                 history: Mutex::new(history::load(&data_dir)),
                 settings: Mutex::new(settings),
                 hotkey: hotkey.clone(),
                 recorder: Mutex::new(None),
+                session: Mutex::new(None),
+                team: Mutex::new(team::TeamConfig::default()),
                 http: groq::client(),
                 config_dir,
                 data_dir,
@@ -269,6 +416,7 @@ pub fn run() {
             });
 
             build_tray(app.handle())?;
+            spawn_team_sync(app.handle().clone());
 
             if first_run {
                 show_settings(app.handle());
@@ -290,7 +438,10 @@ pub fn run() {
             has_api_key,
             set_api_key,
             get_history,
-            clear_history
+            clear_history,
+            team_status,
+            join_team,
+            leave_team
         ])
         .run(tauri::generate_context!())
         .expect("error while running Volopay Voice");

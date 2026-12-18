@@ -1,23 +1,27 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { HOTKEY_LABEL, type DictEntry, type HistoryItem, type Settings } from "./types";
+import { HOTKEY_LABEL, type AppMode, type DictEntry, type HistoryItem, type Settings, type TeamStatus } from "./types";
 
-type Tab = "general" | "dictionary" | "history" | "account";
+type Tab = "general" | "dictionary" | "snippets" | "modes" | "history" | "account";
 const TABS: { id: Tab; label: string }[] = [
   { id: "general", label: "General" },
   { id: "dictionary", label: "Dictionary" },
+  { id: "snippets", label: "Snippets" },
+  { id: "modes", label: "App modes" },
   { id: "history", label: "History" },
-  { id: "account", label: "API key" },
+  { id: "account", label: "Account" },
 ];
 
 export default function SettingsApp() {
   const [tab, setTab] = useState<Tab>("general");
   const [settings, setSettings] = useState<Settings | null>(null);
   const [hasKey, setHasKey] = useState(true);
+  const [team, setTeam] = useState<TeamStatus | null>(null);
 
   const reload = () => {
     invoke<Settings>("get_settings").then(setSettings);
+    invoke<TeamStatus>("team_status").then(setTeam);
     invoke<boolean>("has_api_key").then((k) => {
       setHasKey(k);
       if (!k) setTab("account");
@@ -26,7 +30,10 @@ export default function SettingsApp() {
 
   useEffect(() => {
     reload();
-    const off1 = listen("settings-changed", () => invoke<Settings>("get_settings").then(setSettings));
+    const off1 = listen("settings-changed", () => {
+      invoke<Settings>("get_settings").then(setSettings);
+      invoke<TeamStatus>("team_status").then(setTeam);
+    });
     const off2 = listen<Tab>("open-tab", (e) => setTab(e.payload));
     return () => {
       off1.then((f) => f());
@@ -60,9 +67,11 @@ export default function SettingsApp() {
       </nav>
       <main className="content">
         {tab === "general" && <General settings={settings} save={save} />}
-        {tab === "dictionary" && <Dictionary settings={settings} save={save} />}
+        {tab === "dictionary" && <Dictionary settings={settings} save={save} team={team} />}
+        {tab === "snippets" && <Snippets settings={settings} save={save} team={team} />}
+        {tab === "modes" && <Modes settings={settings} save={save} team={team} />}
         {tab === "history" && <History />}
-        {tab === "account" && <Account hasKey={hasKey} onSaved={reload} />}
+        {tab === "account" && <Account hasKey={hasKey} team={team} onSaved={reload} />}
       </main>
     </div>
   );
@@ -160,7 +169,7 @@ function General({ settings: s, save }: { settings: Settings; save: (s: Settings
   );
 }
 
-function Dictionary({ settings: s, save }: { settings: Settings; save: (s: Settings) => void }) {
+function Dictionary({ settings: s, save, team }: { settings: Settings; save: (s: Settings) => void; team: TeamStatus | null }) {
   const [word, setWord] = useState("");
   const [sounds, setSounds] = useState("");
 
@@ -210,6 +219,13 @@ function Dictionary({ settings: s, save }: { settings: Settings; save: (s: Setti
             </tr>
           </thead>
           <tbody>
+            {team?.team.dictionary.map((d) => (
+              <tr key={"team-" + d.word}>
+                <td className="strong">{d.word}</td>
+                <td className="muted">{d.sounds_like.join(", ") || "—"}</td>
+                <td className="right muted">Team</td>
+              </tr>
+            ))}
             {s.dictionary.map((d) => (
               <tr key={d.word}>
                 <td className="strong">{d.word}</td>
@@ -270,34 +286,188 @@ function History() {
   );
 }
 
-function Account({ hasKey, onSaved }: { hasKey: boolean; onSaved: () => void }) {
-  const [key, setKey] = useState("");
-  const [saved, setSaved] = useState(false);
+function Snippets({ settings: s, save, team }: { settings: Settings; save: (s: Settings) => void; team: TeamStatus | null }) {
+  const [trigger, setTrigger] = useState("");
+  const [text, setText] = useState("");
   return (
     <>
       <header>
-        <h1>Groq API key</h1>
-        <p>Stored in Windows Credential Manager, never in a file. The team version will sign in with Google instead.</p>
+        <h1>Snippets</h1>
+        <p>Say the trigger on its own, and the full text is pasted. “Insert my calendar link” works too.</p>
       </header>
+      <form
+        className="add-word"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!trigger.trim() || !text.trim()) return;
+          save({ ...s, snippets: [{ trigger: trigger.trim(), text }, ...s.snippets.filter((x) => x.trigger !== trigger.trim())] });
+          setTrigger("");
+          setText("");
+        }}
+      >
+        <label>
+          When I say
+          <input value={trigger} onChange={(e) => setTrigger(e.target.value)} placeholder="my calendar link" />
+        </label>
+        <label className="grow">
+          Paste this
+          <input value={text} onChange={(e) => setText(e.target.value)} placeholder="https://calendly.com/..." />
+        </label>
+        <button className="primary" type="submit">
+          Add snippet
+        </button>
+      </form>
+      <div className="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>When I say</th>
+              <th>Paste this</th>
+              <th>
+                <span className="sr-only">Remove</span>
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {team?.team.snippets.map((x) => (
+              <tr key={"team-" + x.trigger}>
+                <td className="strong">“{x.trigger}”</td>
+                <td className="muted clip">{x.text}</td>
+                <td className="right muted">Team</td>
+              </tr>
+            ))}
+            {s.snippets.map((x) => (
+              <tr key={x.trigger}>
+                <td className="strong">“{x.trigger}”</td>
+                <td className="muted clip">{x.text}</td>
+                <td className="right">
+                  <button className="link" onClick={() => save({ ...s, snippets: s.snippets.filter((y) => y.trigger !== x.trigger) })}>
+                    Remove
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </>
+  );
+}
+
+function Modes({ settings: s, save, team }: { settings: Settings; save: (s: Settings) => void; team: TeamStatus | null }) {
+  const teamModes = team && team.team.modes.length > 0;
+  const modes = teamModes ? team!.team.modes : s.modes;
+  const update = (i: number, m: AppMode) => save({ ...s, modes: s.modes.map((x, j) => (j === i ? m : x)) });
+  return (
+    <>
+      <header className="header-row">
+        <div>
+          <h1>App modes</h1>
+          <p>The app you're typing in picks the style.{teamModes ? " Your team manages these." : ""}</p>
+        </div>
+        <Toggle label="Use app modes" checked={s.modes_enabled} onChange={(v) => save({ ...s, modes_enabled: v })} />
+      </header>
+      {modes.map((m, i) => (
+        <div key={m.name} className="mode-card">
+          <div className="mode-head">
+            <span className="strong">{m.name}</span>
+            <span className="muted">{m.match_apps.join(", ")}</span>
+          </div>
+          <textarea
+            aria-label={`${m.name} style`}
+            disabled={!!teamModes}
+            defaultValue={m.style}
+            onBlur={(e) => e.target.value !== m.style && update(i, { ...m, style: e.target.value })}
+          />
+        </div>
+      ))}
+      <div className="note">
+        <span className="strong">Voice commands:</span> select text, hold Shift + {HOTKEY_LABEL[s.hotkey]}, and say “make this shorter”, “make it formal”, “translate to English”, or “turn into bullet points”.
+      </div>
+    </>
+  );
+}
+
+function Account({ hasKey, team, onSaved }: { hasKey: boolean; team: TeamStatus | null; onSaved: () => void }) {
+  const [key, setKey] = useState("");
+  const [link, setLink] = useState("");
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  if (team?.joined) {
+    return (
+      <>
+        <header>
+          <h1>Account</h1>
+          <p>Signed in to your team. Dictation goes through the team server; no personal key is needed.</p>
+        </header>
+        <div className="mode-card">
+          <div className="strong">{team.name}</div>
+          <div className="muted">{team.server}</div>
+          <div className="muted">
+            Team dictionary: {team.team.dictionary.length} words · snippets: {team.team.snippets.length}
+          </div>
+        </div>
+        <div>
+          <button className="link" onClick={() => invoke("leave_team").then(onSaved)}>
+            Sign out of team
+          </button>
+        </div>
+      </>
+    );
+  }
+
+  return (
+    <>
+      <header>
+        <h1>Account</h1>
+        <p>Join your team with the invite link from your admin. Or use a personal Groq key.</p>
+      </header>
+      <form
+        className="key-form"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          setBusy(true);
+          try {
+            const name = await invoke<string>("join_team", { link });
+            setMsg({ ok: true, text: `Welcome, ${name}. Hold your dictation key in any app to try it.` });
+            setLink("");
+            onSaved();
+          } catch (err) {
+            setMsg({ ok: false, text: String(err) });
+          } finally {
+            setBusy(false);
+          }
+        }}
+      >
+        <label>
+          Team invite link
+          <input value={link} onChange={(e) => setLink(e.target.value)} placeholder="https://…/join/VV-XXXX-XXXX" />
+        </label>
+        <button className="primary" type="submit" disabled={!link.trim() || busy}>
+          {busy ? "Joining…" : "Join team"}
+        </button>
+      </form>
       <form
         className="key-form"
         onSubmit={async (e) => {
           e.preventDefault();
           await invoke("set_api_key", { key });
           setKey("");
-          setSaved(true);
+          setMsg({ ok: true, text: "Key saved. Hold your dictation key in any app to try it." });
           onSaved();
         }}
       >
         <label>
-          API key {hasKey && <span className="ok">· saved</span>}
+          Personal Groq API key {hasKey && <span className="ok">· saved</span>}
           <input type="password" autoComplete="off" value={key} onChange={(e) => setKey(e.target.value)} placeholder={hasKey ? "Paste a new key to replace it" : "gsk_..."} />
         </label>
         <button className="primary" type="submit" disabled={!key.trim()}>
           Save key
         </button>
       </form>
-      {saved && <p className="ok">Saved. Hold your dictation key in any app to try it.</p>}
+      <p className="muted small">Keys and team sign-in are stored in Windows Credential Manager, never in a file.</p>
+      {msg && <p className={msg.ok ? "ok" : "error"}>{msg.text}</p>}
     </>
   );
 }

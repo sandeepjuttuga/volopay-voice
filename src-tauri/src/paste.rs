@@ -41,3 +41,39 @@ pub fn insert_text(text: &str, method: &PasteMethod) -> Result<()> {
     }
     Ok(())
 }
+
+/// Copy the current selection in the focused app and return it, leaving the clipboard as it was.
+pub fn copy_selection() -> Result<Option<String>> {
+    let mut enigo = Enigo::new(&EnigoSettings::default()).map_err(|e| anyhow!("keyboard: {e:?}"))?;
+    let mut clipboard = arboard::Clipboard::new()?;
+    let previous = clipboard.get_text().ok();
+    let _ = clipboard.clear();
+
+    // Make sure the user's Shift/Ctrl aren't still reported as held.
+    let _ = enigo.key(Key::Shift, Direction::Release);
+    let _ = enigo.key(Key::Control, Direction::Release);
+    sleep(Duration::from_millis(30));
+    enigo.key(MODIFIER, Direction::Press).map_err(|e| anyhow!("{e:?}"))?;
+    enigo.key(Key::Unicode('c'), Direction::Click).map_err(|e| anyhow!("{e:?}"))?;
+    enigo.key(MODIFIER, Direction::Release).map_err(|e| anyhow!("{e:?}"))?;
+
+    let mut selected = None;
+    for _ in 0..10 {
+        sleep(Duration::from_millis(30));
+        if let Ok(t) = clipboard.get_text() {
+            if !t.trim().is_empty() {
+                selected = Some(t);
+                break;
+            }
+        }
+    }
+    match previous {
+        Some(prev) => {
+            let _ = clipboard.set_text(prev);
+        }
+        None => {
+            let _ = clipboard.clear();
+        }
+    }
+    Ok(selected)
+}

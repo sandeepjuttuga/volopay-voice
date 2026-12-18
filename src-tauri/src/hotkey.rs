@@ -4,6 +4,7 @@
 //! - Hold the key: record while held, finish on release.
 //! - Double-tap the key: hands-free; tap once more to finish.
 //! - Esc while recording: cancel.
+//! - Shift + key: voice command on the selected text.
 
 use crate::settings::Hotkey;
 use std::sync::mpsc::Sender;
@@ -13,6 +14,8 @@ use std::time::{Duration, Instant};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HotkeyEvent {
     Start,
+    /// Started with Shift held: a voice command on the selected text.
+    StartCommand,
     Finish,
     Cancel,
 }
@@ -27,6 +30,7 @@ struct State {
     last_tap: Option<Instant>,
     recording: bool,
     hands_free: bool,
+    shift_down: bool,
 }
 
 fn rdev_key(h: &Hotkey) -> rdev::Key {
@@ -46,6 +50,8 @@ pub fn spawn(current: Arc<Mutex<Hotkey>>, tx: Sender<HotkeyEvent>) {
             let target = rdev_key(&current.lock().unwrap());
             let mut s = state.lock().unwrap();
             match event.event_type {
+                rdev::EventType::KeyPress(rdev::Key::ShiftLeft | rdev::Key::ShiftRight) => s.shift_down = true,
+                rdev::EventType::KeyRelease(rdev::Key::ShiftLeft | rdev::Key::ShiftRight) => s.shift_down = false,
                 rdev::EventType::KeyPress(k) if k == target => {
                     if s.key_down {
                         return; // auto-repeat while held
@@ -58,7 +64,8 @@ pub fn spawn(current: Arc<Mutex<Hotkey>>, tx: Sender<HotkeyEvent>) {
                         let _ = tx.send(HotkeyEvent::Finish);
                     } else if !s.recording {
                         s.recording = true;
-                        let _ = tx.send(HotkeyEvent::Start);
+                        let ev = if s.shift_down { HotkeyEvent::StartCommand } else { HotkeyEvent::Start };
+                        let _ = tx.send(ev);
                     }
                 }
                 rdev::EventType::KeyRelease(k) if k == target => {

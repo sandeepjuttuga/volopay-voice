@@ -49,7 +49,7 @@ export default function Pill() {
           <span className="time">
             {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}
           </span>
-          <span className="hint">Esc to cancel</span>
+          <span className="hint">{pill.command ? "Say what to change" : pill.mode ? `${pill.mode} mode` : "Esc to cancel"}</span>
         </>
       )}
       {pill.state === "processing" && (

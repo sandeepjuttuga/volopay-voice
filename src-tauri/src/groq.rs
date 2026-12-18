@@ -1,5 +1,6 @@
-//! Groq API calls: Whisper speech-to-text and the LLM cleanup pass.
-//! Phase 3 swaps the base URL for our own backend, which holds the key.
+//! Speech-to-text and the LLM cleanup pass.
+//! Two ways to reach them: straight to Groq with a personal key, or through the team
+//! backend, which exposes the same OpenAI-style paths, holds the Groq key and logs usage.
 
 use crate::settings::{Cleanup, Settings};
 use anyhow::{anyhow, Context, Result};
@@ -7,7 +8,30 @@ use reqwest::multipart::{Form, Part};
 use serde_json::json;
 use std::time::Duration;
 
-const BASE: &str = "https://api.groq.com/openai/v1";
+const GROQ_BASE: &str = "https://api.groq.com/openai/v1";
+
+#[derive(Clone, Debug)]
+pub enum Auth {
+    /// Personal Groq key (Phase 1).
+    Groq(String),
+    /// Team backend: base URL like https://voice-api.example.workers.dev and a device token.
+    Team { base: String, token: String },
+}
+
+impl Auth {
+    fn url(&self, path: &str) -> String {
+        match self {
+            Auth::Groq(_) => format!("{GROQ_BASE}{path}"),
+            Auth::Team { base, .. } => format!("{}/v1{path}", base.trim_end_matches('/')),
+        }
+    }
+    fn bearer(&self) -> &str {
+        match self {
+            Auth::Groq(k) => k,
+            Auth::Team { token, .. } => token,
+        }
+    }
+}
 
 pub fn client() -> reqwest::Client {
     reqwest::Client::builder()
@@ -18,7 +42,7 @@ pub fn client() -> reqwest::Client {
 
 pub async fn transcribe(
     http: &reqwest::Client,
-    key: &str,
+    auth: &Auth,
     settings: &Settings,
     wav: Vec<u8>,
 ) -> Result<String> {
@@ -36,44 +60,76 @@ pub async fn transcribe(
     }
 
     let res = http
-        .post(format!("{BASE}/audio/transcriptions"))
-        .bearer_auth(key)
+        .post(auth.url("/audio/transcriptions"))
+        .bearer_auth(auth.bearer())
         .multipart(form)
         .send()
         .await
-        .context("could not reach Groq")?;
+        .context("could not reach the speech service")?;
     let status = res.status();
     let body: serde_json::Value = res.json().await.unwrap_or_default();
+    if status == reqwest::StatusCode::UNAUTHORIZED {
+        return Err(anyhow!("Sign-in expired or revoked. Check Settings"));
+    }
     if !status.is_success() {
         return Err(anyhow!("speech-to-text failed ({status}): {}", error_text(&body)));
     }
     Ok(body["text"].as_str().unwrap_or_default().trim().to_string())
 }
 
+/// Clean up a dictation. `style` is the app mode's instruction, if any.
 pub async fn cleanup(
     http: &reqwest::Client,
-    key: &str,
+    auth: &Auth,
     settings: &Settings,
     raw: &str,
+    style: Option<&str>,
 ) -> Result<String> {
-    let system = system_prompt(settings);
+    let mut system = system_prompt(settings);
+    if let Some(style) = style {
+        system.push_str("\nWhere this text is going: ");
+        system.push_str(style);
+    }
+    chat(http, auth, settings, &system, &format!("<dictation>\n{raw}\n</dictation>")).await
+}
+
+/// Voice command on selected text: "make this shorter", "translate to English", ...
+pub async fn command(
+    http: &reqwest::Client,
+    auth: &Auth,
+    settings: &Settings,
+    instruction: &str,
+    selected: &str,
+) -> Result<String> {
+    let system = format!(
+        "You edit a piece of text according to a spoken instruction.\n\
+         Apply the instruction to the text inside <text> and reply with only the rewritten text: no quotes, labels or explanation.\n\
+         Keep facts, names, numbers and links exactly unless the instruction says to change them. Spell these names exactly: {}.\n\
+         If the instruction asks for a reply to the text, write that reply instead.",
+        settings.dictionary.iter().map(|d| d.word.as_str()).collect::<Vec<_>>().join(", ")
+    );
+    let user = format!("<instruction>\n{instruction}\n</instruction>\n<text>\n{selected}\n</text>");
+    chat(http, auth, settings, &system, &user).await
+}
+
+async fn chat(http: &reqwest::Client, auth: &Auth, settings: &Settings, system: &str, user: &str) -> Result<String> {
     let res = http
-        .post(format!("{BASE}/chat/completions"))
-        .bearer_auth(key)
+        .post(auth.url("/chat/completions"))
+        .bearer_auth(auth.bearer())
         .json(&json!({
             "model": settings.llm_model,
             "temperature": 0.2,
-            "max_completion_tokens": 2048,
+            "max_completion_tokens": 4096,
             "reasoning_effort": "low",
             "include_reasoning": false,
             "messages": [
                 {"role": "system", "content": system},
-                {"role": "user", "content": format!("<dictation>\n{raw}\n</dictation>")}
+                {"role": "user", "content": user}
             ]
         }))
         .send()
         .await
-        .context("could not reach Groq")?;
+        .context("could not reach the cleanup service")?;
     let status = res.status();
     let body: serde_json::Value = res.json().await.unwrap_or_default();
     if !status.is_success() {

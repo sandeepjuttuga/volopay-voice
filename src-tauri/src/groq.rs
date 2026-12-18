@@ -69,7 +69,10 @@ pub async fn transcribe(
     let status = res.status();
     let body: serde_json::Value = res.json().await.unwrap_or_default();
     if status == reqwest::StatusCode::UNAUTHORIZED {
-        return Err(anyhow!("Sign-in expired or revoked. Check Settings"));
+        return Err(anyhow!("You're signed out. Open Settings and sign in again"));
+    }
+    if status == reqwest::StatusCode::TOO_MANY_REQUESTS {
+        return Err(anyhow!("{}", error_text(&body)));
     }
     if !status.is_success() {
         return Err(anyhow!("speech-to-text failed ({status}): {}", error_text(&body)));
@@ -180,6 +183,7 @@ pub fn system_prompt(settings: &Settings) -> String {
 fn error_text(body: &serde_json::Value) -> String {
     body["error"]["message"]
         .as_str()
+        .or_else(|| body["error"].as_str())
         .map(|s| s.to_string())
         .unwrap_or_else(|| body.to_string())
 }

@@ -9,6 +9,10 @@ database_name = "volopay-voice"
 database_id = "__D1_ID__"
 migrations_dir = "migrations"
 
+# Installers live in public/download/ (added by the deploy workflow, not committed).
+[assets]
+directory = "./public"
+
 # Secrets (set by the deploy workflow, never committed):
-#   GROQ_API_KEY    – the team's Groq key
-#   ADMIN_PASSWORD  – password for the admin dashboard
+#   GROQ_API_KEY                            – the Groq key all accounts use
+#   GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET  – optional, turn on "Continue with Google"

@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Volopay Voice · Connect the app</title>
+<style>
+/*STYLE*/
+.wrap{min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:32px 16px;gap:20px}
+.box{width:100%;max-width:420px;background:#fff;border:1px solid var(--line);border-radius:16px;padding:28px;display:flex;flex-direction:column;gap:16px;text-align:center}
+.box .btn{height:44px}
+.dev{font-weight:600;font-size:16px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <a class="brand" href="/app"><span class="logo"></span>Volopay Voice</a>
+  <div class="box">
+    <h1 id="title">Connect the desktop app</h1>
+    <p class="sub" id="msg">Checking…</p>
+    <p class="dev" id="dev" hidden></p>
+    <button class="btn primary" id="approve" hidden>Yes, sign this computer in</button>
+    <a class="small" href="/app" id="cancel">Cancel</a>
+  </div>
+</div>
+<div id="toast" class="toast"></div>
+<script>
+/*LIB*/
+(function () {
+  var code = location.pathname.split("/").pop();
+  function done() {
+    $("title").textContent = "You're signed in";
+    $("msg").textContent = "Go back to the Volopay Voice app. It will be ready in a few seconds. You can close this tab.";
+    $("dev").hidden = true; $("approve").hidden = true;
+    $("cancel").textContent = "Go to your account";
+  }
+  function fail(e) { $("title").textContent = "That didn't work"; $("msg").textContent = e.message; $("approve").hidden = true; $("dev").hidden = true; }
+  call("GET", "/api/connect/" + encodeURIComponent(code)).then(function (r) {
+    if (r.approved) return done();
+    $("msg").textContent = "Sign in this computer to your account? Only approve it if you just clicked Sign in in the app.";
+    $("dev").hidden = false; $("dev").textContent = r.device_name + (r.os ? " (" + r.os + ")" : "");
+    $("approve").hidden = false;
+  }).catch(fail);
+  $("approve").addEventListener("click", function () {
+    $("approve").disabled = true;
+    call("POST", "/api/connect/" + encodeURIComponent(code)).then(done).catch(fail);
+  });
+})();
+</script>
+</body>
+</html>

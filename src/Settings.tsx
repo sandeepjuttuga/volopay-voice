@@ -390,27 +390,50 @@ function Modes({ settings: s, save, team }: { settings: Settings; save: (s: Sett
 
 function Account({ hasKey, team, onSaved }: { hasKey: boolean; team: TeamStatus | null; onSaved: () => void }) {
   const [key, setKey] = useState("");
-  const [link, setLink] = useState("");
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [advanced, setAdvanced] = useState(false);
+
+  useEffect(() => {
+    if (team?.joined) invoke("refresh_account");
+    // Only on opening the tab.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const openAccount = async () => {
+    const url = await invoke<string>("account_url");
+    await invoke("open_url", { url });
+  };
 
   if (team?.joined) {
+    const acct = team.team.account;
+    const usage = team.team.usage;
+    const pct = usage && usage.limit_minutes > 0 ? Math.min(100, (usage.minutes / usage.limit_minutes) * 100) : 0;
     return (
       <>
         <header>
           <h1>Account</h1>
-          <p>Signed in to your team. Dictation goes through the team server; no personal key is needed.</p>
+          <p>You're signed in. Your dictionary and snippets sync from your account every 15 minutes.</p>
         </header>
         <div className="mode-card">
-          <div className="strong">{team.name}</div>
-          <div className="muted">{team.server}</div>
-          <div className="muted">
-            Team dictionary: {team.team.dictionary.length} words · snippets: {team.team.snippets.length}
-          </div>
+          <div className="strong">{acct?.name || team.name}</div>
+          {acct?.email && <div className="muted">{acct.email}</div>}
+          <div className="muted">{acct?.workspace ? `Workspace: ${acct.workspace}` : "Personal account"}</div>
+          {usage && (
+            <div className="muted">
+              This month: {Math.round(usage.minutes)} of {Math.round(usage.limit_minutes)} minutes
+              <div style={{ height: 6, background: "#eceef2", borderRadius: 3, marginTop: 6 }}>
+                <div style={{ width: `${pct}%`, height: 6, background: pct >= 90 ? "#d33" : "#4f46e5", borderRadius: 3 }} />
+              </div>
+            </div>
+          )}
         </div>
-        <div>
-          <button className="link" onClick={() => invoke("leave_team").then(onSaved)}>
-            Sign out of team
+        <div style={{ display: "flex", gap: 16 }}>
+          <button className="primary" onClick={openAccount}>
+            Manage account in browser
+          </button>
+          <button className="link" onClick={() => invoke("sign_out").then(onSaved)}>
+            Sign out
           </button>
         </div>
       </>
@@ -420,54 +443,58 @@ function Account({ hasKey, team, onSaved }: { hasKey: boolean; team: TeamStatus 
   return (
     <>
       <header>
-        <h1>Account</h1>
-        <p>Join your team with the invite link from your admin. Or use a personal Groq key.</p>
+        <h1>Sign in</h1>
+        <p>Sign in with Google or your email. Your browser opens; approve this computer there and come back.</p>
       </header>
-      <form
-        className="key-form"
-        onSubmit={async (e) => {
-          e.preventDefault();
-          setBusy(true);
-          try {
-            const name = await invoke<string>("join_team", { link });
-            setMsg({ ok: true, text: `Welcome, ${name}. Hold your dictation key in any app to try it.` });
-            setLink("");
-            onSaved();
-          } catch (err) {
-            setMsg({ ok: false, text: String(err) });
-          } finally {
-            setBusy(false);
-          }
-        }}
-      >
-        <label>
-          Team invite link
-          <input value={link} onChange={(e) => setLink(e.target.value)} placeholder="https://…/join/VV-XXXX-XXXX" />
-        </label>
-        <button className="primary" type="submit" disabled={!link.trim() || busy}>
-          {busy ? "Joining…" : "Join team"}
+      <div>
+        <button
+          className="primary"
+          disabled={busy}
+          onClick={async () => {
+            setBusy(true);
+            setMsg({ ok: true, text: "Waiting for you to approve this computer in your browser…" });
+            try {
+              const name = await invoke<string>("sign_in");
+              setMsg({ ok: true, text: `Welcome, ${name}. Hold your dictation key in any app to try it.` });
+              onSaved();
+            } catch (err) {
+              setMsg({ ok: false, text: String(err) });
+            } finally {
+              setBusy(false);
+            }
+          }}
+        >
+          {busy ? "Waiting for browser…" : "Sign in"}
         </button>
-      </form>
-      <form
-        className="key-form"
-        onSubmit={async (e) => {
-          e.preventDefault();
-          await invoke("set_api_key", { key });
-          setKey("");
-          setMsg({ ok: true, text: "Key saved. Hold your dictation key in any app to try it." });
-          onSaved();
-        }}
-      >
-        <label>
-          Personal Groq API key {hasKey && <span className="ok">· saved</span>}
-          <input type="password" autoComplete="off" value={key} onChange={(e) => setKey(e.target.value)} placeholder={hasKey ? "Paste a new key to replace it" : "gsk_..."} />
-        </label>
-        <button className="primary" type="submit" disabled={!key.trim()}>
-          Save key
-        </button>
-      </form>
-      <p className="muted small">Keys and team sign-in are stored in Windows Credential Manager, never in a file.</p>
+      </div>
+      <p className="muted small">No account yet? Clicking Sign in lets you create one for free.</p>
       {msg && <p className={msg.ok ? "ok" : "error"}>{msg.text}</p>}
+      <div>
+        <button className="link" onClick={() => setAdvanced(!advanced)}>
+          {advanced ? "Hide advanced" : "Advanced: use your own Groq API key"}
+        </button>
+      </div>
+      {advanced && (
+        <form
+          className="key-form"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            await invoke("set_api_key", { key });
+            setKey("");
+            setMsg({ ok: true, text: "Key saved. Hold your dictation key in any app to try it." });
+            onSaved();
+          }}
+        >
+          <label>
+            Personal Groq API key {hasKey && <span className="ok">· saved</span>}
+            <input type="password" autoComplete="off" value={key} onChange={(e) => setKey(e.target.value)} placeholder={hasKey ? "Paste a new key to replace it" : "gsk_..."} />
+          </label>
+          <button className="primary" type="submit" disabled={!key.trim()}>
+            Save key
+          </button>
+          <p className="muted small">Stored in Windows Credential Manager, never in a file.</p>
+        </form>
+      )}
     </>
   );
 }

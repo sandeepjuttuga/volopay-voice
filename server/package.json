@@ -4,9 +4,9 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "build:admin": "node scripts/build-admin.mjs",
-    "dev": "node scripts/build-admin.mjs && wrangler dev",
-    "deploy": "node scripts/build-admin.mjs && wrangler deploy",
+    "build:pages": "node scripts/build-pages.mjs",
+    "dev": "node scripts/build-pages.mjs && wrangler dev",
+    "deploy": "node scripts/build-pages.mjs && wrangler deploy",
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {

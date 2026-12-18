@@ -1,5 +1,5 @@
-//! Joining the team backend with an invite link, and syncing the shared dictionary,
-//! snippets and app modes from it.
+//! Signing in to a Volopay Voice account through the browser, and syncing the
+//! dictionary, snippets and app modes the account (and its workspace) has on the server.
 
 use crate::modes::AppMode;
 use crate::settings::{DictEntry, Snippet};
@@ -7,9 +7,32 @@ use anyhow::{anyhow, Context, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
+/// The hosted server. Builds can point elsewhere with VV_SERVER=https://... at compile time.
+pub const DEFAULT_SERVER: &str = match option_env!("VV_SERVER") {
+    Some(s) => s,
+    None => "https://volopay-voice-api.sandeep-juttuga.workers.dev",
+};
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AccountInfo {
+    pub name: String,
+    pub email: String,
+    pub workspace: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Usage {
+    pub minutes: f64,
+    pub limit_minutes: f64,
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct TeamConfig {
+    pub account: Option<AccountInfo>,
+    pub usage: Option<Usage>,
     pub dictionary: Vec<DictEntry>,
     pub snippets: Vec<Snippet>,
     pub modes: Vec<AppMode>,
@@ -17,53 +40,73 @@ pub struct TeamConfig {
 }
 
 #[derive(Debug, Deserialize)]
-pub struct Joined {
-    pub token: String,
-    pub name: String,
+pub struct ConnectStart {
+    pub code: String,
+    pub url: String,
 }
 
-/// "https://voice-api.example.workers.dev/join/VV-ABCD-EFGH" -> (base, code)
-pub fn parse_invite(link: &str) -> Result<(String, String)> {
-    let link = link.trim();
-    let idx = link
-        .find("/join/")
-        .ok_or_else(|| anyhow!("That doesn't look like an invite link"))?;
-    let base = link[..idx].trim_end_matches('/').to_string();
-    let code = link[idx + 6..].trim_matches('/').to_string();
-    if !(base.starts_with("https://") || base.starts_with("http://localhost")) || code.is_empty() {
-        return Err(anyhow!("That doesn't look like an invite link"));
-    }
-    Ok((base, code))
+#[derive(Debug, Deserialize)]
+#[serde(tag = "status", rename_all = "lowercase")]
+pub enum Poll {
+    Pending,
+    Expired,
+    Approved {
+        token: String,
+        #[serde(default)]
+        name: String,
+        #[serde(default)]
+        email: String,
+    },
 }
 
-pub async fn join(http: &reqwest::Client, base: &str, code: &str) -> Result<Joined> {
-    let device = std::env::var("COMPUTERNAME")
+fn device_name() -> String {
+    std::env::var("COMPUTERNAME")
         .or_else(|_| std::env::var("HOSTNAME"))
-        .unwrap_or_else(|_| "computer".into());
+        .unwrap_or_else(|_| "Computer".into())
+}
+
+pub async fn connect_start(http: &reqwest::Client, base: &str) -> Result<ConnectStart> {
     let res = http
-        .post(format!("{base}/v1/join"))
-        .json(&json!({ "code": code, "device": device, "os": std::env::consts::OS, "version": env!("CARGO_PKG_VERSION") }))
+        .post(format!("{base}/v1/connect/start"))
+        .json(&json!({ "device": device_name(), "os": std::env::consts::OS, "version": env!("CARGO_PKG_VERSION") }))
         .send()
         .await
-        .context("could not reach the team server")?;
+        .context("Couldn't reach Volopay Voice. Check your internet connection")?;
     if !res.status().is_success() {
-        let body: serde_json::Value = res.json().await.unwrap_or_default();
-        return Err(anyhow!(body["error"].as_str().unwrap_or("Invite not valid").to_string()));
+        return Err(anyhow!("Sign-in didn't start ({})", res.status()));
     }
     Ok(res.json().await?)
 }
 
-pub async fn fetch_config(http: &reqwest::Client, base: &str, token: &str) -> Result<TeamConfig> {
+pub async fn connect_poll(http: &reqwest::Client, base: &str, code: &str) -> Result<Poll> {
+    let res = http.post(format!("{base}/v1/connect/poll")).json(&json!({ "code": code })).send().await?;
+    Ok(res.json().await?)
+}
+
+pub async fn sign_out(http: &reqwest::Client, base: &str, token: &str) {
+    let _ = http.post(format!("{base}/v1/signout")).bearer_auth(token).send().await;
+}
+
+pub enum FetchError {
+    SignedOut,
+    Other(#[allow(dead_code)] anyhow::Error),
+}
+
+pub async fn fetch_config(http: &reqwest::Client, base: &str, token: &str) -> std::result::Result<TeamConfig, FetchError> {
     let res = http
         .get(format!("{base}/v1/config"))
         .bearer_auth(token)
         .header("x-app-version", env!("CARGO_PKG_VERSION"))
         .send()
-        .await?;
-    if !res.status().is_success() {
-        return Err(anyhow!("team config: {}", res.status()));
+        .await
+        .map_err(|e| FetchError::Other(e.into()))?;
+    if res.status() == reqwest::StatusCode::UNAUTHORIZED {
+        return Err(FetchError::SignedOut);
     }
-    Ok(res.json().await?)
+    if !res.status().is_success() {
+        return Err(FetchError::Other(anyhow!("config: {}", res.status())));
+    }
+    res.json().await.map_err(|e| FetchError::Other(e.into()))
 }
 
 #[cfg(test)]
@@ -71,11 +114,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn parses_invite_links() {
-        let (b, c) = parse_invite("https://voice.example.workers.dev/join/VV-AB12-CD34").unwrap();
-        assert_eq!(b, "https://voice.example.workers.dev");
-        assert_eq!(c, "VV-AB12-CD34");
-        assert!(parse_invite("hello").is_err());
-        assert!(parse_invite("ftp://x/join/abc").is_err());
+    fn parses_poll_responses() {
+        let p: Poll = serde_json::from_str(r#"{"status":"pending"}"#).unwrap();
+        assert!(matches!(p, Poll::Pending));
+        let p: Poll = serde_json::from_str(r#"{"status":"approved","token":"abc","name":"Bob","email":"b@x.co"}"#).unwrap();
+        assert!(matches!(p, Poll::Approved { ref token, .. } if token == "abc"));
+        let c: TeamConfig = serde_json::from_str(
+            r#"{"account":{"name":"Bob","email":"b@x.co","workspace":null},"dictionary":[],"snippets":[],"modes":[],"llm_model":null,"usage":{"minutes":1.5,"limit_minutes":120}}"#,
+        )
+        .unwrap();
+        assert_eq!(c.usage.unwrap().limit_minutes, 120.0);
     }
 }

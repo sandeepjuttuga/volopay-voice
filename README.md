@@ -55,39 +55,44 @@ Optional: set `GROQ_API_KEY` in your environment instead of using the Settings s
 | `src-tauri/src/history.rs` | Last 50 dictations, text only |
 | `src-tauri/src/lib.rs` | Tray, windows, and the record → transcribe → clean → paste flow |
 | `src/Pill.tsx` | Floating mic pill |
-| `src/Settings.tsx` | Settings window: General, Dictionary, History, API key |
+| `src/Settings.tsx` | Settings window: General, Dictionary, Snippets, App modes, History, Account (browser sign-in) |
 
 ## Privacy
 
 Audio is held in memory, sent once to Groq, and dropped. History is text only and stays on this PC. No key is stored in files.
 
-## Team server (Phase 3)
+## Website and server
 
-`server/` is a Cloudflare Worker with a D1 database. It:
+`server/` is a Cloudflare Worker with a D1 database. It serves:
 
-- serves the **admin dashboard** at `/admin` (invite people, remove access, see usage and cost, edit the team dictionary, snippets and app modes),
-- hands out **invite links** (`/join/VV-XXXX-XXXX`) that people paste into the app under Settings → Account,
-- proxies speech-to-text and cleanup to Groq, so the Groq key never sits on a laptop, and logs usage per person.
+- `/` the public landing page with the Windows download (`/download/VolopayVoice-Setup.exe`, published from the latest successful Build),
+- `/signup` and `/login`: email + password, or **Continue with Google**,
+- `/app`: each person's account (get started, personal dictionary and snippets, usage, signed-in computers, create or leave a workspace),
+- `/admin`: the dashboard for one workspace, for its owner and admins only (invite by email, roles, usage and cost, team dictionary, snippets, tone by app, monthly minutes limit, auto-join for the company email domain),
+- `/connect/CODE`: where people approve the desktop app after clicking **Sign in** in it,
+- `/v1/*`: the desktop app API, which proxies speech-to-text and cleanup to Groq so the Groq key never sits on a laptop, and logs usage per person.
+
+New accounts get 120 minutes of dictation a month; workspace admins can change their team's limit.
 
 ### Deploying
 
-The **Deploy team server** workflow deploys on every push to `server/`. It needs four repository secrets (Settings → Secrets and variables → Actions):
+The **Deploy team server** workflow deploys on every push to `server/` and after every successful Build on `main`. Repository secrets (Settings → Secrets and variables → Actions):
 
 | Secret | Where to get it |
 | --- | --- |
 | `CLOUDFLARE_API_TOKEN` | Cloudflare → My Profile → API Tokens → Create Token → "Edit Cloudflare Workers" template, plus D1 Edit permission |
 | `CLOUDFLARE_ACCOUNT_ID` | Cloudflare dashboard → Workers & Pages → right-hand side |
 | `GROQ_API_KEY` | console.groq.com → API Keys |
-| `ADMIN_PASSWORD` | Any long password you choose; used to sign in to `/admin` |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Optional. Google Cloud Console → APIs & Services → Credentials → OAuth client (Web). Redirect URI: `https://<your-worker>/auth/google/callback` |
 
-The run summary shows the dashboard address.
+The desktop app signs in to `https://volopay-voice-api.sandeep-juttuga.workers.dev` by default. Build with `VV_SERVER=https://...` to point it elsewhere.
 
 ### Local development
 
 ```bash
 cd server
 npm install
-printf 'ADMIN_PASSWORD=dev\nGROQ_API_KEY=gsk_...\n' > .dev.vars
+printf 'GROQ_API_KEY=gsk_...\n' > .dev.vars
 npx wrangler d1 migrations apply volopay-voice --local
-npm run dev      # http://localhost:8787/admin
+npm run dev      # http://localhost:8787
 ```

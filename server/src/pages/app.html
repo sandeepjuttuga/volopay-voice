@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Volopay Voice · Your account</title>
+<style>
+/*STYLE*/
+.step{display:flex;gap:14px;align-items:flex-start}
+.step .n{width:28px;height:28px;border-radius:50%;background:var(--accent-soft);color:var(--accent-ink);font-weight:700;display:flex;align-items:center;justify-content:center;flex:none}
+.step .n.done{background:#d1fae5;color:var(--good)}
+.step p{margin:4px 0 0;font-size:14px;color:var(--muted);line-height:1.5}
+.bar{height:8px;background:#eef0f3;border-radius:4px;overflow:hidden}.bar span{display:block;height:100%;background:var(--accent)}
+kbd{border:1px solid #c9ccd4;border-bottom-width:2px;border-radius:6px;padding:1px 7px;font-size:13px;font-family:inherit;background:#fafafb}
+</style>
+</head>
+<body>
+<div class="shell">
+  <nav class="side" aria-label="Account">
+    <a class="brand" href="/"><span class="logo"></span>Volopay Voice</a>
+    <button data-tab="home" class="active">Get started</button>
+    <button data-tab="dictionary">My dictionary</button>
+    <button data-tab="snippets">My snippets</button>
+    <button data-tab="workspace">Workspace</button>
+    <button data-tab="account">Account</button>
+    <div class="foot">
+      <a id="adminLink" href="/admin" hidden>Workspace admin →</a>
+      <span class="muted" id="who"></span>
+      <button class="link" style="text-align:left;padding:0" id="logout">Log out</button>
+    </div>
+  </nav>
+  <main class="content">
+    <section data-page="home">
+      <div><h1 id="hello">Welcome</h1><p class="sub">Three steps and you're dictating.</p></div>
+      <div class="card" style="margin-top:20px">
+        <div class="step"><span class="n done">✓</span><div><b>Create your account</b><p>You're signed in as <span id="email"></span>.</p></div></div>
+        <div class="step"><span class="n" id="s2">2</span><div><b>Install the app</b><p>Windows 10 or 11. If Windows warns about an unknown publisher, choose More info, then Run anyway.</p>
+          <div style="margin-top:10px;display:flex;gap:10px;flex-wrap:wrap"><a class="btn primary small" href="/download/VolopayVoice-Setup.exe">Download for Windows</a><a class="btn ghost small" href="/download/VolopayVoice.msi">.msi installer</a></div></div></div>
+        <div class="step"><span class="n" id="s3">3</span><div><b>Sign in from the app</b><p id="s3text">Open Volopay Voice, click <b>Sign in</b>, and approve it in the browser window that opens.</p></div></div>
+        <div class="step"><span class="n" id="s4">4</span><div><b>Hold <kbd>Right Ctrl</kbd> and talk</b><p>In any app. Let go and the text appears. Double-tap for hands-free. Select text and hold <kbd>Shift</kbd> + <kbd>Right Ctrl</kbd> to edit it by voice.</p></div></div>
+      </div>
+      <div class="tiles" style="margin-top:20px">
+        <div class="tile"><div class="l">Dictated this month</div><div class="v" id="u-min">–</div><div class="s" id="u-limit"></div><div class="bar" style="margin-top:10px"><span id="u-bar" style="width:0"></span></div></div>
+        <div class="tile"><div class="l">Words</div><div class="v" id="u-words">–</div><div class="s">This month</div></div>
+        <div class="tile"><div class="l">Dictations</div><div class="v" id="u-count">–</div><div class="s">This month</div></div>
+      </div>
+      <div class="card" style="margin-top:20px">
+        <h2>Your computers</h2>
+        <div class="scroll"><table><thead><tr><th>Computer</th><th>Version</th><th>Last used</th><th></th></tr></thead><tbody id="devices"></tbody></table></div>
+      </div>
+    </section>
+
+    <section data-page="dictionary" hidden>
+      <div><h1>My dictionary</h1><p class="sub">Names and words you want spelled your way. Your workspace's team words apply too.</p></div>
+      <div class="card" style="margin-top:20px">
+        <form id="wordForm" class="row">
+          <label>Write it as <input id="w-word" required placeholder="Oxso"></label>
+          <label>When it sounds like (optional) <input id="w-sounds" placeholder="ox so, oxo"></label>
+          <button class="btn primary small" type="submit">Add word</button>
+        </form>
+        <div class="scroll"><table><thead><tr><th>Write it as</th><th>When it sounds like</th><th></th></tr></thead><tbody id="words"></tbody></table></div>
+      </div>
+    </section>
+
+    <section data-page="snippets" hidden>
+      <div><h1>My snippets</h1><p class="sub">Say the trigger on its own (or “insert …”) and the full text is typed.</p></div>
+      <div class="card" style="margin-top:20px">
+        <form id="snipForm" class="row">
+          <label>When I say <input id="s-trigger" required placeholder="my calendar link"></label>
+          <label style="flex:1;min-width:240px">Type this <textarea id="s-text" required></textarea></label>
+          <button class="btn primary small" type="submit">Add snippet</button>
+        </form>
+        <div class="scroll"><table><thead><tr><th>Trigger</th><th>Text</th><th></th></tr></thead><tbody id="snips"></tbody></table></div>
+      </div>
+    </section>
+
+    <section data-page="workspace" hidden>
+      <div><h1>Workspace</h1><p class="sub">A workspace is your company's shared space: one admin dashboard, shared words and tone, and usage for everyone.</p></div>
+      <div class="card" style="margin-top:20px" id="wsNone" hidden>
+        <h2>You're not in a workspace</h2>
+        <p class="sub" style="margin:0">If your company already has one, ask its admin to invite your email. Or create one now and invite your team.</p>
+        <form id="wsForm" class="row">
+          <label>Company or team name <input id="ws-name" required placeholder="Acme Finance"></label>
+          <label id="ws-auto-row" style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="ws-auto" checked style="min-width:0"> Let anyone with an <span id="ws-domain"></span> email join automatically</label>
+          <button class="btn primary small" type="submit">Create workspace</button>
+        </form>
+      </div>
+      <div class="card" style="margin-top:20px" id="wsSome" hidden>
+        <h2 id="ws-title"></h2>
+        <p class="sub" style="margin:0" id="ws-role"></p>
+        <div style="display:flex;gap:10px;flex-wrap:wrap"><a class="btn primary small" href="/admin" id="ws-admin" hidden>Open admin dashboard</a><button class="btn ghost small" id="ws-leave" type="button">Leave workspace</button></div>
+      </div>
+    </section>
+
+    <section data-page="account" hidden>
+      <div><h1>Account</h1></div>
+      <div class="card" style="margin-top:20px">
+        <form id="nameForm" class="row"><label>Your name <input id="acct-name" required></label><button class="btn ghost small" type="submit">Save</button></form>
+        <p class="sub" style="margin:0">Email: <span id="acct-email"></span></p>
+      </div>
+    </section>
+  </main>
+</div>
+<div id="toast" class="toast" role="status"></div>
+<script>
+/*LIB*/
+(function () {
+  var me = null;
+  function show(tab) {
+    document.querySelectorAll(".side [data-tab]").forEach(function (b) { b.classList.toggle("active", b.getAttribute("data-tab") === tab); });
+    document.querySelectorAll("[data-page]").forEach(function (p) { p.hidden = p.getAttribute("data-page") !== tab; });
+    if (tab === "dictionary") loadWords();
+    if (tab === "snippets") loadSnips();
+    history.replaceState(null, "", "#" + tab);
+  }
+  function load() {
+    return call("GET", "/api/me").then(function (m) {
+      me = m;
+      $("who").textContent = m.account.email;
+      $("hello").textContent = "Welcome, " + m.account.name.split(" ")[0];
+      $("email").textContent = m.account.email;
+      $("acct-name").value = m.account.name; $("acct-email").textContent = m.account.email;
+      $("adminLink").hidden = !(m.account.role === "owner" || m.account.role === "admin");
+      var u = m.usage;
+      $("u-min").textContent = u.minutes + " min";
+      $("u-limit").textContent = "of " + u.limit_minutes + " min included";
+      $("u-bar").style.width = Math.min(100, (u.minutes / u.limit_minutes) * 100) + "%";
+      $("u-words").textContent = u.words.toLocaleString();
+      $("u-count").textContent = u.dictations.toLocaleString();
+      var has = m.devices.length > 0;
+      ["s2", "s3"].forEach(function (id) { $(id).classList.toggle("done", has); $(id).textContent = has ? "✓" : id.slice(1); });
+      if (u.dictations > 0) { $("s4").classList.add("done"); $("s4").textContent = "✓"; }
+      var tb = $("devices"); tb.textContent = "";
+      m.devices.forEach(function (d) {
+        tb.appendChild(el("tr", null, [el("td", { text: (d.name || "Computer") + (d.os ? " · " + d.os : "") }), el("td", { text: d.version || "–" }), el("td", { class: "muted", text: ago(d.last_seen) }),
+          el("td", { style: "text-align:right" }, [el("button", { class: "link bad", type: "button", text: "Sign out", on: { click: function () { if (confirm("Sign this computer out?")) call("DELETE", "/api/devices/" + d.id).then(load); } } })])]));
+      });
+      if (!has) tb.appendChild(el("tr", null, [el("td", { colspan: "4", class: "muted", text: "No computers yet. Install the app and click Sign in." })]));
+      var ws = m.workspace;
+      $("wsNone").hidden = !!ws; $("wsSome").hidden = !ws;
+      var domain = m.account.email.split("@")[1];
+      var publicDomains = ["gmail.com","googlemail.com","outlook.com","hotmail.com","live.com","yahoo.com","yahoo.in","icloud.com","me.com","proton.me","protonmail.com","aol.com","zoho.com","rediffmail.com"];
+      $("ws-domain").textContent = "@" + domain;
+      $("ws-auto-row").hidden = publicDomains.indexOf(domain) >= 0;
+      if (ws) {
+        $("ws-title").textContent = ws.name;
+        $("ws-role").textContent = "You're " + (m.account.role === "owner" ? "the owner" : m.account.role === "admin" ? "an admin" : "a member") + ". " + ws.monthly_minutes + " minutes of dictation a month each.";
+        $("ws-admin").hidden = !(m.account.role === "owner" || m.account.role === "admin");
+      }
+    });
+  }
+  function listTable(tbodyId, rows, cells, del) {
+    var tb = $(tbodyId); tb.textContent = "";
+    rows.forEach(function (r) { tb.appendChild(el("tr", null, cells(r).concat([el("td", { style: "text-align:right" }, [el("button", { class: "link bad", type: "button", text: "Remove", on: { click: function () { del(r); } } })])]))); });
+    if (!rows.length) tb.appendChild(el("tr", null, [el("td", { colspan: "3", class: "muted", text: "Nothing here yet." })]));
+  }
+  function loadWords() {
+    call("GET", "/api/my/words").then(function (rows) {
+      listTable("words", rows, function (w) { return [el("td", { text: w.word, style: "font-weight:600" }), el("td", { class: "muted", text: w.sounds_like.join(", ") || "–" })]; },
+        function (w) { call("DELETE", "/api/my/words?word=" + encodeURIComponent(w.word)).then(loadWords); });
+    });
+  }
+  function loadSnips() {
+    call("GET", "/api/my/snippets").then(function (rows) {
+      listTable("snips", rows, function (s) { return [el("td", { text: "“" + s.trigger + "”", style: "font-weight:600;white-space:nowrap" }), el("td", { class: "muted", text: s.text, style: "white-space:pre-wrap" })]; },
+        function (s) { call("DELETE", "/api/my/snippets?trigger=" + encodeURIComponent(s.trigger)).then(loadSnips); });
+    });
+  }
+  document.querySelectorAll(".side [data-tab]").forEach(function (b) { b.addEventListener("click", function () { show(b.getAttribute("data-tab")); }); });
+  $("logout").addEventListener("click", logout);
+  $("wordForm").addEventListener("submit", function (e) { e.preventDefault(); call("POST", "/api/my/words", { word: $("w-word").value, sounds_like: $("w-sounds").value.split(",") }).then(function () { $("w-word").value = ""; $("w-sounds").value = ""; loadWords(); toast("Added. The app picks it up within 15 minutes."); }).catch(function (err) { toast(err.message); }); });
+  $("snipForm").addEventListener("submit", function (e) { e.preventDefault(); call("POST", "/api/my/snippets", { trigger: $("s-trigger").value, text: $("s-text").value }).then(function () { $("s-trigger").value = ""; $("s-text").value = ""; loadSnips(); }).catch(function (err) { toast(err.message); }); });
+  $("wsForm").addEventListener("submit", function (e) { e.preventDefault(); call("POST", "/api/workspaces", { name: $("ws-name").value, auto_join: $("ws-auto").checked }).then(function () { location.href = "/admin"; }).catch(function (err) { toast(err.message); }); });
+  $("ws-leave").addEventListener("click", function () { if (confirm("Leave this workspace? Team words and tone stop applying to you.")) call("POST", "/api/workspace/leave").then(load).catch(function (err) { toast(err.message); }); });
+  $("nameForm").addEventListener("submit", function (e) { e.preventDefault(); call("POST", "/api/me", { name: $("acct-name").value }).then(function () { toast("Saved"); load(); }); });
+  load().then(function () { var t = location.hash.slice(1); if (["home", "dictionary", "snippets", "workspace", "account"].indexOf(t) >= 0) show(t); });
+})();
+</script>
+</body>
+</html>

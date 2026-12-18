@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Volopay Voice · Join your team</title>
+<style>
+/*STYLE*/
+.wrap{min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:32px 16px;gap:20px}
+.box{width:100%;max-width:420px;background:#fff;border:1px solid var(--line);border-radius:16px;padding:28px;display:flex;flex-direction:column;gap:16px;text-align:center}
+.box .btn{height:44px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <a class="brand" href="/app"><span class="logo"></span>Volopay Voice</a>
+  <div class="box">
+    <h1 id="title">Join your team</h1>
+    <p class="sub" id="msg">Checking your invite…</p>
+    <button class="btn primary" id="accept" hidden>Join workspace</button>
+    <a class="small" href="/app" id="skip">Go to your account</a>
+  </div>
+</div>
+<div id="toast" class="toast"></div>
+<script>
+/*LIB*/
+(function () {
+  var token = location.pathname.split("/").pop();
+  function fail(e) { $("title").textContent = "Can't use this invite"; $("msg").textContent = e.message; $("accept").hidden = true; }
+  call("GET", "/api/invites/" + encodeURIComponent(token)).then(function (r) {
+    $("title").textContent = "Join " + r.workspace;
+    if (r.email.toLowerCase() !== r.your_email.toLowerCase()) {
+      $("msg").textContent = "This invite is for " + r.email + ", but you're logged in as " + r.your_email + ". Log out and sign in with " + r.email + ".";
+      var b = el("button", { class: "btn", type: "button", text: "Log out", on: { click: function () { call("POST", "/api/logout").finally(function () { location.href = "/signup?next=" + encodeURIComponent(location.pathname); }); } } });
+      $("accept").parentNode.insertBefore(b, $("accept"));
+      return;
+    }
+    $("msg").textContent = "You'll share your team's dictionary, snippets and tone settings, and your admin will see your usage.";
+    $("accept").hidden = false;
+  }).catch(fail);
+  $("accept").addEventListener("click", function () {
+    $("accept").disabled = true;
+    call("POST", "/api/invites/" + encodeURIComponent(token)).then(function () { location.href = "/app"; }).catch(function (e) { $("accept").disabled = false; fail(e); });
+  });
+})();
+</script>
+</body>
+</html>

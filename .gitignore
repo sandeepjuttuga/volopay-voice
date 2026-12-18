@@ -9,3 +9,4 @@ src-tauri/gen/
 server/node_modules/
 server/.dev.vars
 server/.wrangler/
+server/public/download/

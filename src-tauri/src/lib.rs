@@ -198,7 +198,7 @@ async fn process(app: &AppHandle, recording: audio::Recording, session: Session)
     let settings = state.effective_settings();
     let Some(auth) = settings::auth(&settings) else {
         show_settings(app);
-        anyhow::bail!("Add your Groq API key or join your team in Settings");
+        anyhow::bail!("Sign in from Settings to start dictating");
     };
     let started = Instant::now();
 
@@ -276,11 +276,28 @@ async fn sync_team(app: &AppHandle) {
     let state = app.state::<AppState>();
     let server = state.settings.lock().unwrap().team_server.clone();
     if let (Some(base), Some(token)) = (server, settings::get_team_token()) {
-        if let Ok(cfg) = team::fetch_config(&state.http, &base, &token).await {
-            *state.team.lock().unwrap() = cfg;
-            let _ = app.emit("settings-changed", ());
+        match team::fetch_config(&state.http, &base, &token).await {
+            Ok(cfg) => {
+                *state.team.lock().unwrap() = cfg;
+                let _ = app.emit("settings-changed", ());
+            }
+            // The computer was removed from the account on the website: sign out here too.
+            Err(team::FetchError::SignedOut) => {
+                let _ = forget_sign_in(&state);
+                let _ = app.emit("settings-changed", ());
+            }
+            Err(team::FetchError::Other(_)) => {}
         }
     }
+}
+
+fn forget_sign_in(state: &AppState) -> Result<(), String> {
+    settings::set_team_token(None).map_err(|e| e.to_string())?;
+    let mut s = state.settings.lock().unwrap();
+    s.team_server = None;
+    s.team_user = None;
+    *state.team.lock().unwrap() = team::TeamConfig::default();
+    settings::save(&state.config_dir, &s).map_err(|e| e.to_string())
 }
 
 fn show_settings(app: &AppHandle) {
@@ -344,30 +361,67 @@ fn team_status(state: tauri::State<AppState>) -> TeamStatus {
     }
 }
 
+/// Browser sign-in: open the website, wait for the person to approve this computer,
+/// then keep the device token in the OS keychain.
 #[tauri::command]
-async fn join_team(app: AppHandle, link: String) -> Result<String, String> {
+async fn sign_in(app: AppHandle) -> Result<String, String> {
     let state = app.state::<AppState>();
-    let (base, code) = team::parse_invite(&link).map_err(|e| e.to_string())?;
-    let joined = team::join(&state.http, &base, &code).await.map_err(|e| e.to_string())?;
-    settings::set_team_token(Some(&joined.token)).map_err(|e| e.to_string())?;
-    {
-        let mut s = state.settings.lock().unwrap();
-        s.team_server = Some(base);
-        s.team_user = Some(joined.name.clone());
-        settings::save(&state.config_dir, &s).map_err(|e| e.to_string())?;
+    let base = team::DEFAULT_SERVER.to_string();
+    let start = team::connect_start(&state.http, &base).await.map_err(|e| e.to_string())?;
+    if open::that_detached(&start.url).is_err() {
+        return Err(format!("Couldn't open your browser. Go to {} to finish signing in", start.url));
     }
-    sync_team(&app).await;
-    Ok(joined.name)
+    let deadline = Instant::now() + Duration::from_secs(10 * 60);
+    while Instant::now() < deadline {
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        match team::connect_poll(&state.http, &base, &start.code).await {
+            Ok(team::Poll::Pending) | Err(_) => continue,
+            Ok(team::Poll::Expired) => break,
+            Ok(team::Poll::Approved { token, name, email }) => {
+                settings::set_team_token(Some(&token)).map_err(|e| e.to_string())?;
+                let who = if name.is_empty() { email } else { name };
+                {
+                    let mut s = state.settings.lock().unwrap();
+                    s.team_server = Some(base.clone());
+                    s.team_user = Some(who.clone());
+                    settings::save(&state.config_dir, &s).map_err(|e| e.to_string())?;
+                }
+                sync_team(&app).await;
+                return Ok(who);
+            }
+        }
+    }
+    Err("Sign-in timed out. Click Sign in to try again".into())
 }
 
 #[tauri::command]
-fn leave_team(state: tauri::State<AppState>) -> Result<(), String> {
-    settings::set_team_token(None).map_err(|e| e.to_string())?;
-    let mut s = state.settings.lock().unwrap();
-    s.team_server = None;
-    s.team_user = None;
-    *state.team.lock().unwrap() = team::TeamConfig::default();
-    settings::save(&state.config_dir, &s).map_err(|e| e.to_string())
+async fn sign_out(app: AppHandle) -> Result<(), String> {
+    let state = app.state::<AppState>();
+    let server = state.settings.lock().unwrap().team_server.clone();
+    if let (Some(base), Some(token)) = (server, settings::get_team_token()) {
+        team::sign_out(&state.http, &base, &token).await;
+    }
+    forget_sign_in(&state)?;
+    let _ = app.emit("settings-changed", ());
+    Ok(())
+}
+
+#[tauri::command]
+async fn refresh_account(app: AppHandle) {
+    sync_team(&app).await;
+}
+
+#[tauri::command]
+fn account_url() -> String {
+    format!("{}/app", team::DEFAULT_SERVER)
+}
+
+#[tauri::command]
+fn open_url(url: String) -> Result<(), String> {
+    if !url.starts_with(&format!("{}/", team::DEFAULT_SERVER)) {
+        return Err("Not allowed".into());
+    }
+    open::that_detached(url).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -440,8 +494,11 @@ pub fn run() {
             get_history,
             clear_history,
             team_status,
-            join_team,
-            leave_team
+            sign_in,
+            sign_out,
+            refresh_account,
+            account_url,
+            open_url
         ])
         .run(tauri::generate_context!())
         .expect("error while running Volopay Voice");

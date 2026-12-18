@@ -19,6 +19,8 @@ export interface AppMode {
 }
 
 export interface TeamConfig {
+  account: { name: string; email: string; workspace: string | null } | null;
+  usage: { minutes: number; limit_minutes: number } | null;
   dictionary: DictEntry[];
   snippets: Snippet[];
   modes: AppMode[];

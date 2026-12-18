@@ -23,13 +23,18 @@ export default function SettingsApp() {
   const [slow, setSlow] = useState(false);
 
   const reload = () => {
-    const fail = (cmd: string) => (e: unknown) => setLoadError(`${cmd}: ${String(e)}`);
-    invoke<Settings>("get_settings").then(setSettings, fail("get_settings"));
-    invoke<TeamStatus>("team_status").then(setTeam, fail("team_status"));
-    invoke<boolean>("has_api_key").then((k) => {
+    // Retry for a few seconds in case the app is still starting up.
+    const call = <T,>(cmd: string, ok: (v: T) => void, tries = 10) =>
+      invoke<T>(cmd).then(ok, (e) => {
+        if (tries > 0) setTimeout(() => call(cmd, ok, tries - 1), 500);
+        else setLoadError(`${cmd}: ${String(e)}`);
+      });
+    call<Settings>("get_settings", setSettings);
+    call<TeamStatus>("team_status", setTeam);
+    call<boolean>("has_api_key", (k) => {
       setHasKey(k);
       if (!k) setTab("account");
-    }, fail("has_api_key"));
+    });
   };
 
   useEffect(() => {

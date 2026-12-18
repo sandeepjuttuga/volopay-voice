@@ -472,6 +472,12 @@ pub fn run() {
                 }
             });
 
+            // Create the windows only now, after the app state exists. If a page loads before
+            // .manage() runs, its first calls fail and the window stays on "Loading…".
+            for cfg in app.config().app.windows.clone() {
+                tauri::WebviewWindowBuilder::from_config(app.handle(), &cfg)?.build()?;
+            }
+
             build_tray(app.handle())?;
             spawn_team_sync(app.handle().clone());
 

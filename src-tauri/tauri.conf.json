@@ -20,7 +20,8 @@
         "minWidth": 760,
         "minHeight": 520,
         "visible": false,
-        "center": true
+        "center": true,
+        "create": false
       },
       {
         "label": "pill",
@@ -36,7 +37,8 @@
         "focus": false,
         "focusable": false,
         "shadow": false,
-        "visible": false
+        "visible": false,
+        "create": false
       }
     ],
     "security": {

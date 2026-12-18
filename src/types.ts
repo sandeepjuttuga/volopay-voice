@@ -1,0 +1,43 @@
+export type Cleanup = "light" | "standard" | "polished";
+export type PasteMethod = "paste" | "type";
+export type Hotkey = "RightCtrl" | "RightAlt" | "F9";
+
+export interface DictEntry {
+  word: string;
+  sounds_like: string[];
+}
+
+export interface Settings {
+  hotkey: Hotkey;
+  cleanup: Cleanup;
+  raw_mode: boolean;
+  paste_method: PasteMethod;
+  language: string | null;
+  output_english: boolean;
+  keep_history: boolean;
+  start_at_login: boolean;
+  stt_model: string;
+  llm_model: string;
+  dictionary: DictEntry[];
+}
+
+export interface HistoryItem {
+  text: string;
+  raw: string;
+  at: string;
+  ms: number;
+  pasted: boolean;
+}
+
+export type PillState =
+  | { state: "listening" }
+  | { state: "processing" }
+  | { state: "done"; words: number; ms: number }
+  | { state: "problem"; message: string }
+  | { state: "hidden" };
+
+export const HOTKEY_LABEL: Record<Hotkey, string> = {
+  RightCtrl: "Right Ctrl",
+  RightAlt: "Right Alt",
+  F9: "F9",
+};

@@ -63,7 +63,7 @@ export default function SettingsApp() {
             {t.id === "account" && !hasKey && <span className="badge">Needed</span>}
           </button>
         ))}
-        <div className="version">Version 0.1.0</div>
+        <div className="version">Version 0.2.0</div>
       </nav>
       <main className="content">
         {tab === "general" && <General settings={settings} save={save} />}

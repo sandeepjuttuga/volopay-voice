@@ -60,3 +60,34 @@ Optional: set `GROQ_API_KEY` in your environment instead of using the Settings s
 ## Privacy
 
 Audio is held in memory, sent once to Groq, and dropped. History is text only and stays on this PC. No key is stored in files.
+
+## Team server (Phase 3)
+
+`server/` is a Cloudflare Worker with a D1 database. It:
+
+- serves the **admin dashboard** at `/admin` (invite people, remove access, see usage and cost, edit the team dictionary, snippets and app modes),
+- hands out **invite links** (`/join/VV-XXXX-XXXX`) that people paste into the app under Settings → Account,
+- proxies speech-to-text and cleanup to Groq, so the Groq key never sits on a laptop, and logs usage per person.
+
+### Deploying
+
+The **Deploy team server** workflow deploys on every push to `server/`. It needs four repository secrets (Settings → Secrets and variables → Actions):
+
+| Secret | Where to get it |
+| --- | --- |
+| `CLOUDFLARE_API_TOKEN` | Cloudflare → My Profile → API Tokens → Create Token → "Edit Cloudflare Workers" template, plus D1 Edit permission |
+| `CLOUDFLARE_ACCOUNT_ID` | Cloudflare dashboard → Workers & Pages → right-hand side |
+| `GROQ_API_KEY` | console.groq.com → API Keys |
+| `ADMIN_PASSWORD` | Any long password you choose; used to sign in to `/admin` |
+
+The run summary shows the dashboard address.
+
+### Local development
+
+```bash
+cd server
+npm install
+printf 'ADMIN_PASSWORD=dev\nGROQ_API_KEY=gsk_...\n' > .dev.vars
+npx wrangler d1 migrations apply volopay-voice --local
+npm run dev      # http://localhost:8787/admin
+```

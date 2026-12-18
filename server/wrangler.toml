@@ -1,0 +1,14 @@
+name = "volopay-voice-api"
+main = "src/index.ts"
+compatibility_date = "2025-12-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "volopay-voice"
+# Filled in by the deploy workflow; for local dev any value works.
+database_id = "__D1_ID__"
+migrations_dir = "migrations"
+
+# Secrets (set by the deploy workflow, never committed):
+#   GROQ_API_KEY    – the team's Groq key
+#   ADMIN_PASSWORD  – password for the admin dashboard

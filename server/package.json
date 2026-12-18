@@ -1,0 +1,17 @@
+{
+  "name": "volopay-voice-server",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "build:admin": "node scripts/build-admin.mjs",
+    "dev": "node scripts/build-admin.mjs && wrangler dev",
+    "deploy": "node scripts/build-admin.mjs && wrangler deploy",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20251201.0",
+    "typescript": "^5.6.0",
+    "wrangler": "^4.0.0"
+  }
+}

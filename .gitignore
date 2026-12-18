@@ -4,3 +4,8 @@ src-tauri/target/
 src-tauri/gen/
 .env
 *.log
+
+# server
+server/node_modules/
+server/.dev.vars
+server/.wrangler/

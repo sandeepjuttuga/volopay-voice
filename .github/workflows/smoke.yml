@@ -1,0 +1,26 @@
+name: Smoke test website
+
+on:
+  workflow_dispatch:
+  workflow_run:
+    workflows: [Deploy team server]
+    types: [completed]
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    env:
+      B: https://volopay-voice-api.sandeep-juttuga.workers.dev
+    steps:
+      - name: Pages and API
+        run: |
+          set -x
+          for p in / /login /signup /download /app /admin /robots.txt /auth/google; do
+            curl -s -o /dev/null -w "$p %{http_code} %{redirect_url}\n" "$B$p"
+          done
+          curl -s -D - -o /tmp/login.html "$B/login" | head -20
+          grep -o 'var CONFIG = [^;]*' /tmp/login.html || true
+          curl -s -D - -H 'content-type: application/json' -H 'x-vv: 1' -d '{"email":"nobody@example.com","password":"wrongpassword"}' "$B/api/auth/login"
+          echo
+          curl -s -D - -o /dev/null "$B/auth/google?next=/app" | grep -i -E '^(location|set-cookie|HTTP)'
+          curl -s -D - -X POST -H 'content-type: application/json' -d '{"device":"smoke","os":"linux","version":"0"}' "$B/v1/connect/start"

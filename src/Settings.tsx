@@ -19,14 +19,23 @@ export default function SettingsApp() {
   const [hasKey, setHasKey] = useState(true);
   const [team, setTeam] = useState<TeamStatus | null>(null);
 
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [slow, setSlow] = useState(false);
+
   const reload = () => {
-    invoke<Settings>("get_settings").then(setSettings);
-    invoke<TeamStatus>("team_status").then(setTeam);
+    const fail = (cmd: string) => (e: unknown) => setLoadError(`${cmd}: ${String(e)}`);
+    invoke<Settings>("get_settings").then(setSettings, fail("get_settings"));
+    invoke<TeamStatus>("team_status").then(setTeam, fail("team_status"));
     invoke<boolean>("has_api_key").then((k) => {
       setHasKey(k);
       if (!k) setTab("account");
-    });
+    }, fail("has_api_key"));
   };
+
+  useEffect(() => {
+    const t = setTimeout(() => setSlow(true), 6000);
+    return () => clearTimeout(t);
+  }, []);
 
   useEffect(() => {
     reload();
@@ -46,7 +55,20 @@ export default function SettingsApp() {
     await invoke("save_settings", { settings: next });
   };
 
-  if (!settings) return <div style={{ padding: 24, color: "#555" }}>Loading…</div>;
+  if (!settings) {
+    return (
+      <div style={{ padding: 24, color: "#555" }}>
+        <p>Loading…</p>
+        {loadError && <pre style={{ whiteSpace: "pre-wrap", color: "#b00" }}>{loadError}</pre>}
+        {slow && !loadError && (
+          <p>
+            This is taking too long. Quit Volopay Voice from the tray icon (bottom-right, near the clock) and open it again. If it still
+            shows this, right-click here, choose Inspect, open Console and send a screenshot.
+          </p>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="window">

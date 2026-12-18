@@ -310,9 +310,10 @@ fn show_settings(app: &AppHandle) {
 
 // ---------- Commands used by the settings window ----------
 
+// These run off the main thread (async), so a busy UI thread can never leave the window waiting.
 #[tauri::command]
-fn get_settings(state: tauri::State<AppState>) -> Settings {
-    state.settings.lock().unwrap().clone()
+async fn get_settings(state: tauri::State<'_, AppState>) -> Result<Settings, String> {
+    Ok(state.settings.lock().unwrap().clone())
 }
 
 #[tauri::command]
@@ -333,8 +334,9 @@ fn save_settings(app: AppHandle, state: tauri::State<AppState>, mut settings: Se
 }
 
 #[tauri::command]
-fn has_api_key(state: tauri::State<AppState>) -> bool {
-    settings::auth(&state.settings.lock().unwrap()).is_some()
+async fn has_api_key(state: tauri::State<'_, AppState>) -> Result<bool, String> {
+    let s = state.settings.lock().unwrap().clone();
+    Ok(settings::auth(&s).is_some())
 }
 
 #[tauri::command]
@@ -351,14 +353,15 @@ struct TeamStatus {
 }
 
 #[tauri::command]
-fn team_status(state: tauri::State<AppState>) -> TeamStatus {
-    let s = state.settings.lock().unwrap();
-    TeamStatus {
+async fn team_status(state: tauri::State<'_, AppState>) -> Result<TeamStatus, String> {
+    let s = state.settings.lock().unwrap().clone();
+    let team = state.team.lock().unwrap().clone();
+    Ok(TeamStatus {
         joined: s.team_server.is_some() && settings::get_team_token().is_some(),
-        server: s.team_server.clone(),
-        name: s.team_user.clone(),
-        team: state.team.lock().unwrap().clone(),
-    }
+        server: s.team_server,
+        name: s.team_user,
+        team,
+    })
 }
 
 /// Browser sign-in: open the website, wait for the person to approve this computer,

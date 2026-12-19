@@ -61,7 +61,7 @@ kbd{font:600 12px Inter,system-ui;background:var(--surface-solid);border:1px sol
 
     <section class="page" data-page="home">
       <div class="hello">
-        <div><h1 id="hello">Hello</h1><p class="sub">Hold <kbd>Ctrl</kbd> <kbd>Win</kbd> in any app and start talking.</p></div>
+        <div><h1 id="hello">Hello</h1><p class="sub">Hold <kbd>Ctrl</kbd> <kbd>Shift</kbd> in any app and start talking.</p></div>
         <span class="streak" id="streak" hidden data-icon="flame"><span id="streak-n"></span></span>
       </div>
 
@@ -186,7 +186,7 @@ kbd{font:600 12px Inter,system-ui;background:var(--surface-solid);border:1px sol
     var rows = histRows.filter(function (r) { return !q || (r.app || "").toLowerCase().indexOf(q) >= 0; });
     if (!rows.length) {
       var tr = document.createElement("tr"), td = document.createElement("td");
-      td.colSpan = 4; td.className = "muted"; td.textContent = histRows.length ? "Nothing matches." : "No dictations yet. Hold Ctrl + Win in any app and talk.";
+      td.colSpan = 4; td.className = "muted"; td.textContent = histRows.length ? "Nothing matches." : "No dictations yet. Hold Ctrl + Shift in any app and talk.";
       tr.appendChild(td); body.appendChild(tr); return;
     }
     rows.forEach(function (r) {

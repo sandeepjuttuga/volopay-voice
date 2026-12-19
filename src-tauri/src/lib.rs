@@ -174,6 +174,13 @@ fn on_hotkey(app: &AppHandle, ev: HotkeyEvent) {
                 });
             }
         }
+        HotkeyEvent::Seen(keys, action) => {
+            let _ = app.emit_to("settings", "keys-seen", serde_json::json!({ "keys": keys, "action": action }));
+        }
+        HotkeyEvent::ListenerFailed(msg) => {
+            let _ = app.emit_to("settings", "listener-failed", msg.clone());
+            set_pill(app, Pill::Problem { message: format!("Yap can't read your keyboard ({msg}). Restart Yap") });
+        }
         HotkeyEvent::Captured(combo) => {
             let _ = app.emit_to("settings", "shortcut-captured", combo);
         }
@@ -535,6 +542,13 @@ fn open_yap(app: AppHandle) {
     show_settings(&app);
 }
 
+/// The Shortcuts page's key tester: while on, the app reports which keys it sees.
+#[tauri::command]
+fn set_key_test(state: tauri::State<AppState>, on: bool) -> Option<String> {
+    state.keys.testing.store(on, Ordering::SeqCst);
+    state.keys.error.lock().unwrap().clone()
+}
+
 #[tauri::command]
 fn stop_shortcut_capture(state: tauri::State<AppState>) {
     state.keys.capturing.store(false, Ordering::SeqCst);
@@ -627,6 +641,7 @@ pub fn run() {
             start_shortcut_capture,
             stop_shortcut_capture,
             cancel_dictation,
+            set_key_test,
             check_update,
             install_update,
             open_yap,

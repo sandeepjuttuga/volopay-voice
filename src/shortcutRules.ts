@@ -10,10 +10,10 @@ export const ACTIONS: { id: ShortcutAction; label: string; hint: string; max: nu
 ];
 
 export const DEFAULT_SHORTCUTS: Shortcuts = {
-  push_to_talk: [["Ctrl", "Win"]],
-  hands_free: [["Ctrl", "Win", "Space"]],
+  push_to_talk: [["Ctrl", "Shift"]],
+  hands_free: [["Ctrl", "Shift", "Space"]],
   double_tap_hands_free: true,
-  edit_by_voice: [["Shift", "Ctrl", "Win"]],
+  edit_by_voice: [["Ctrl", "Alt"]],
   paste_last: [["Alt", "Shift", "V"]],
   cancel: [["Esc"]],
 };
@@ -102,3 +102,13 @@ export function savedWarnings(all: Shortcuts, action: ShortcutAction): string[] 
     })
     .filter((x): x is string => !!x);
 }
+
+/** One-click choices for push to talk. */
+export const PTT_PRESETS: { combo: Combo; note: string }[] = [
+  { combo: ["Ctrl", "Shift"], note: "Default" },
+  { combo: ["RightCtrl"], note: "One key" },
+  { combo: ["Ctrl", "Win"], note: "Like Wispr" },
+  { combo: ["RightAlt"], note: "One key" },
+  { combo: ["F8"], note: "Function key" },
+  { combo: ["Mouse4"], note: "Mouse side button" },
+];

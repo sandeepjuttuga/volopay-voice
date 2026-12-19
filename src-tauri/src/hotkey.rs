@@ -28,6 +28,10 @@ pub enum HotkeyEvent {
     PasteLast,
     /// The keys pressed while Settings was recording a new shortcut (None: cancelled with Esc).
     Captured(Option<Combo>),
+    /// For the key tester: the keys held now, and what Yap did, if anything.
+    Seen(Vec<String>, Option<String>),
+    /// The keyboard listener couldn't start.
+    ListenerFailed(String),
 }
 
 const TAP_MAX: Duration = Duration::from_millis(250);
@@ -35,6 +39,8 @@ const DOUBLE_TAP_WINDOW: Duration = Duration::from_millis(450);
 /// Another key this soon after push to talk starts means you were typing a normal shortcut.
 const STRAY_KEY_WINDOW: Duration = Duration::from_millis(300);
 const UPGRADE_WINDOW: Duration = Duration::from_millis(600);
+/// Held keys repeat; one not heard from for this long was released without us seeing it.
+const STALE_AFTER: Duration = Duration::from_secs(2);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Action {
@@ -55,6 +61,8 @@ enum Mode {
 /// The shortcut state machine, separate from rdev so it can be tested.
 pub struct Engine {
     pressed: HashMap<String, Vec<&'static str>>,
+    /// When each held key was last seen, to drop keys whose release we never got.
+    seen: HashMap<String, Instant>,
     mode: Mode,
     last_tap: Option<(Instant, Combo)>,
 }
@@ -67,7 +75,7 @@ fn satisfied(combo: &Combo, active: &BTreeSet<&str>) -> bool {
 
 impl Engine {
     pub fn new() -> Self {
-        Self { pressed: HashMap::new(), mode: Mode::Idle, last_tap: None }
+        Self { pressed: HashMap::new(), seen: HashMap::new(), mode: Mode::Idle, last_tap: None }
     }
 
     fn active(&self) -> BTreeSet<&'static str> {
@@ -92,8 +100,30 @@ impl Engine {
 
     /// A key or button went down. `id` is the physical key, `names` what it counts as.
     pub fn down(&mut self, id: &str, names: Vec<&'static str>, sc: &Shortcuts, now: Instant) -> Vec<HotkeyEvent> {
-        if names.is_empty() || self.pressed.contains_key(id) {
-            return vec![]; // unknown key (or one we sent ourselves), or auto-repeat
+        if names.is_empty() {
+            return vec![]; // a key we don't use (or one we sent ourselves)
+        }
+        // Windows sometimes never reports a release (Win+L, a UAC prompt, a game grabbing
+        // the keyboard). A held key repeats every ~30 ms, so one silent for a while is stale.
+        let stale: Vec<String> = self
+            .seen
+            .iter()
+            .filter(|(k, t)| {
+                matches!(self.mode, Mode::Idle)
+                    && k.as_str() != id
+                    && !k.starts_with("btn-")
+                    && now.saturating_duration_since(**t) > STALE_AFTER
+            })
+            .map(|(k, _)| k.clone())
+            .collect();
+        for k in stale {
+            self.pressed.remove(&k);
+            self.seen.remove(&k);
+        }
+        let repeat = self.pressed.contains_key(id);
+        self.seen.insert(id.to_string(), now);
+        if repeat {
+            return vec![]; // auto-repeat
         }
         let before = self.active();
         self.pressed.insert(id.to_string(), names.clone());
@@ -156,6 +186,7 @@ impl Engine {
     }
 
     pub fn up(&mut self, id: &str, sc: &Shortcuts, now: Instant) -> Vec<HotkeyEvent> {
+        self.seen.remove(id);
         if self.pressed.remove(id).is_none() {
             return vec![];
         }
@@ -179,6 +210,13 @@ impl Engine {
             self.last_tap = Some((now, combo));
             vec![HotkeyEvent::Cancel] // a lone short tap is not a dictation
         }
+    }
+
+    /// Names of the keys held right now, for the key tester in Settings.
+    pub fn held(&self) -> Vec<&'static str> {
+        let mut v: Vec<&'static str> = self.pressed.values().filter_map(|n| n.last().copied()).collect();
+        v.sort();
+        v
     }
 
     /// A dictation is being held or running hands-free.
@@ -276,12 +314,16 @@ fn mask_win_key() {
 
 pub struct Control {
     pub capturing: AtomicBool,
+    /// The Shortcuts page is open and wants to see which keys Yap notices.
+    pub testing: AtomicBool,
     pub engine: Mutex<Engine>,
+    /// Set if the keyboard listener couldn't start or stopped.
+    pub error: Mutex<Option<String>>,
 }
 
 impl Control {
     pub fn new() -> Self {
-        Control { capturing: AtomicBool::new(false), engine: Mutex::new(Engine::new()) }
+        Control { capturing: AtomicBool::new(false), testing: AtomicBool::new(false), engine: Mutex::new(Engine::new()), error: Mutex::new(None) }
     }
 }
 
@@ -291,6 +333,8 @@ pub fn spawn(shortcuts: Arc<Mutex<Shortcuts>>, control: Arc<Control>, tx: Sender
     std::thread::spawn(move || {
         let mut capture_held: HashMap<String, Vec<&'static str>> = HashMap::new();
         let mut capture_all: Vec<(String, Vec<&'static str>)> = Vec::new();
+        let control_err = control.clone();
+        let tx_err = tx.clone();
         let result = rdev::listen(move |event| {
             let (down, id, names) = match &event.event_type {
                 rdev::EventType::KeyPress(k) => { let (i, n) = key_names(k); (true, i, n) }
@@ -335,7 +379,11 @@ pub fn spawn(shortcuts: Arc<Mutex<Shortcuts>>, control: Arc<Control>, tx: Sender
             let mut engine = control.engine.lock().unwrap();
             let events = if down { engine.down(&id, names.clone(), &sc, now) } else { engine.up(&id, &sc, now) };
             let busy = engine.busy();
+            let held = if control.testing.load(Ordering::Relaxed) { Some(engine.held()) } else { None };
             drop(engine);
+            if let Some(held) = held {
+                let _ = tx.send(HotkeyEvent::Seen(held.iter().map(|s| s.to_string()).collect(), events.first().map(|e| format!("{e:?}"))));
+            }
             // Keep the Start menu shut when Win is part of a shortcut that just did something,
             // or is pressed while a dictation is running. The extra key is harmless otherwise.
             if !events.is_empty() || (down && busy && names.contains(&"Win")) {
@@ -346,7 +394,9 @@ pub fn spawn(shortcuts: Arc<Mutex<Shortcuts>>, control: Arc<Control>, tx: Sender
             }
         });
         if let Err(e) = result {
-            eprintln!("shortcut listener stopped: {e:?}");
+            let msg = format!("{e:?}");
+            *control_err.error.lock().unwrap() = Some(msg.clone());
+            let _ = tx_err.send(HotkeyEvent::ListenerFailed(msg));
         }
     });
 }
@@ -355,8 +405,33 @@ pub fn spawn(shortcuts: Arc<Mutex<Shortcuts>>, control: Arc<Control>, tx: Sender
 mod tests {
     use super::*;
 
+    fn c(keys: &[&str]) -> Vec<String> {
+        keys.iter().map(|k| k.to_string()).collect()
+    }
+    /// The Ctrl + Win layout these tests were written for.
     fn sc() -> Shortcuts {
-        Shortcuts::default()
+        Shortcuts {
+            push_to_talk: vec![c(&["Ctrl", "Win"])],
+            hands_free: vec![c(&["Ctrl", "Win", "Space"])],
+            edit_by_voice: vec![c(&["Shift", "Ctrl", "Win"])],
+            ..Shortcuts::default()
+        }
+    }
+
+    #[test]
+    fn default_ctrl_shift_to_talk() {
+        let d = Shortcuts::default();
+        let mut e = Engine::new();
+        let t = Instant::now();
+        assert!(e.down(CTRL.0, CTRL.1.to_vec(), &d, t).is_empty());
+        assert_eq!(e.down(SHIFT.0, SHIFT.1.to_vec(), &d, t), vec![HotkeyEvent::Start]);
+        assert_eq!(e.up(SHIFT.0, &d, t + Duration::from_secs(2)), vec![HotkeyEvent::Finish]);
+        // Ctrl+Shift+T (reopen tab) must not start a dictation that hangs around.
+        let t2 = t + Duration::from_secs(5);
+        e.up(CTRL.0, &d, t2);
+        e.down(CTRL.0, CTRL.1.to_vec(), &d, t2);
+        assert_eq!(e.down(SHIFT.0, SHIFT.1.to_vec(), &d, t2), vec![HotkeyEvent::Start]);
+        assert_eq!(e.down("KeyT", vec!["T"], &d, t2 + Duration::from_millis(80)), vec![HotkeyEvent::Cancel]);
     }
     const CTRL: (&str, &[&str]) = ("ControlLeft", &["Ctrl", "LeftCtrl"]);
     const WIN: (&str, &[&str]) = ("MetaLeft", &["Win"]);
@@ -369,6 +444,18 @@ mod tests {
     }
     fn u(e: &mut Engine, k: (&str, &[&'static str]), t: Instant) -> Vec<HotkeyEvent> {
         e.up(k.0, &sc(), t)
+    }
+
+    #[test]
+    fn a_key_whose_release_was_missed_does_not_block_shortcuts() {
+        let mut e = Engine::new();
+        let t = Instant::now();
+        let sc = sc();
+        // Win went down and its release never arrived (e.g. Win+L).
+        e.down(WIN.0, WIN.1.to_vec(), &sc, t);
+        let later = t + Duration::from_secs(30);
+        assert!(e.down(CTRL.0, CTRL.1.to_vec(), &sc, later).is_empty(), "stale Win is forgotten");
+        assert_eq!(e.down(WIN.0, WIN.1.to_vec(), &sc, later + Duration::from_millis(20)), vec![HotkeyEvent::Start]);
     }
 
     #[test]

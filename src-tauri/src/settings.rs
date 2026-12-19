@@ -58,13 +58,25 @@ fn combo(keys: &[&str]) -> Combo {
     keys.iter().map(|k| k.to_string()).collect()
 }
 
-impl Default for Shortcuts {
-    fn default() -> Self {
+impl Shortcuts {
+    /// The defaults that shipped in 0.4.0 and 0.4.1 (Ctrl + Win).
+    fn old_defaults() -> Self {
         Self {
             push_to_talk: vec![combo(&["Ctrl", "Win"])],
             hands_free: vec![combo(&["Ctrl", "Win", "Space"])],
-            double_tap_hands_free: true,
             edit_by_voice: vec![combo(&["Shift", "Ctrl", "Win"])],
+            ..Self::default()
+        }
+    }
+}
+
+impl Default for Shortcuts {
+    fn default() -> Self {
+        Self {
+            push_to_talk: vec![combo(&["Ctrl", "Shift"])],
+            hands_free: vec![combo(&["Ctrl", "Shift", "Space"])],
+            double_tap_hands_free: true,
+            edit_by_voice: vec![combo(&["Ctrl", "Alt"])],
             paste_last: vec![combo(&["Alt", "Shift", "V"])],
             cancel: vec![combo(&["Esc"])],
         }
@@ -177,6 +189,10 @@ pub fn load(config_dir: &Path) -> Settings {
         return Settings::default();
     };
     let mut s: Settings = serde_json::from_str(&text).unwrap_or_default();
+    // Anyone still on the old Ctrl + Win defaults moves to the new Ctrl + Shift ones.
+    if s.shortcuts == Shortcuts::old_defaults() {
+        s.shortcuts = Shortcuts::default();
+    }
     // Upgrading from 0.3: keep the old key working next to the new default.
     if let Some(old) = s.hotkey.take() {
         let had_shortcuts = serde_json::from_str::<serde_json::Value>(&text).map(|v| v.get("shortcuts").is_some()).unwrap_or(false);

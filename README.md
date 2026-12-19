@@ -2,16 +2,16 @@
 
 Hold a key, speak, release, and clean text appears at your cursor in any app. A Wispr Flow alternative. (It used to be called Volopay Voice; the repo, binary name and app id keep the old name so upgrades keep settings and sign-in.)
 
-**Status:** 0.4 (Windows). Download from the website, sign in with Google or email, and hold Ctrl + Win.
+**Status:** 0.4 (Windows). Download from the website, sign in with Google or email, and hold Ctrl + Shift.
 
 ## How it works
 
-1. Hold **Ctrl + Win**. A small bar shows you're being recorded. Esc cancels. Every shortcut can be changed on the **Shortcuts** page: any key combo, a single key like Right Ctrl, or a mouse button (Mouse 4/5, middle click), with up to three alternates per action.
+1. Hold **Ctrl + Shift**. A small bar shows you're being recorded. Esc cancels. Every shortcut can be changed on the **Shortcuts** page: any key combo, a single key like Right Ctrl, or a mouse button (Mouse 4/5, middle click), with up to three alternates per action.
 2. Release. Audio goes to Groq Whisper (`whisper-large-v3-turbo`) with your dictionary as a spelling hint.
 3. A fast LLM (`openai/gpt-oss-20b` on Groq) removes fillers, fixes punctuation, applies self-corrections and writes Hinglish as English.
 4. The text is pasted at your cursor (clipboard swap + Ctrl+V, then your old clipboard is restored). "Type out" mode is there for apps that block paste.
 
-Double-tap for hands-free dictation (or press **Ctrl + Win + Space**); press again to finish. **Shift + Ctrl + Win** with text selected edits it by voice. **Alt + Shift + V** pastes your last dictation again.
+Double-tap for hands-free dictation (or press **Ctrl + Shift + Space**); press again to finish. **Ctrl + Alt** with text selected edits it by voice. **Alt + Shift + V** pastes your last dictation again.
 
 ## Install without building (Windows)
 

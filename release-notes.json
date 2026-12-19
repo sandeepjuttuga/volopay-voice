@@ -1,4 +1,10 @@
 {
+  "0.4.2": [
+    "New default: hold Ctrl + Shift to talk (Ctrl + Shift + Space for hands-free, Ctrl + Alt to edit by voice)",
+    "Quick picks for your talk key: Right Ctrl, Ctrl + Win, F8, a mouse button and more",
+    "Try it here: the Shortcuts page shows the keys Yap hears and what it did",
+    "Fix: a key Windows forgot to release could block your shortcut"
+  ],
   "0.4.1": [
     "Update notices: Yap tells you when a new version is out and installs it in one click",
     "A clean black card while you dictate, with a preview of what was typed",

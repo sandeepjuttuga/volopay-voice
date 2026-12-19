@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { Icon } from "./icons";
-import { ACTIONS, DEFAULT_SHORTCUTS, checkCombo, savedWarnings, sameCombo, type Check } from "./shortcutRules";
+import { ACTIONS, DEFAULT_SHORTCUTS, PTT_PRESETS, checkCombo, savedWarnings, sameCombo, type Check } from "./shortcutRules";
 import { keyLabel, type Combo, type Settings, type ShortcutAction, type Shortcuts } from "./types";
 
 type Recording = { action: ShortcutAction; replacing?: Combo };
@@ -78,6 +78,32 @@ export default function ShortcutsPage({ settings: s, save }: { settings: Setting
 
   const isDefault = JSON.stringify(sc) === JSON.stringify(DEFAULT_SHORTCUTS);
 
+  // Key tester: shows which keys Yap notices, so you can see a shortcut working.
+  const [seen, setSeen] = useState<{ keys: string[]; action: string | null }>({ keys: [], action: null });
+  const [lastAction, setLastAction] = useState<string | null>(null);
+  const [listenerError, setListenerError] = useState<string | null>(null);
+  useEffect(() => {
+    invoke<string | null>("set_key_test", { on: true }).then((e) => setListenerError(e ?? null), () => {});
+    const off1 = listen<{ keys: string[]; action: string | null }>("keys-seen", (e) => {
+      setSeen(e.payload);
+      if (e.payload.action) setLastAction(e.payload.action);
+    });
+    const off2 = listen<string>("listener-failed", (e) => setListenerError(e.payload));
+    return () => {
+      invoke("set_key_test", { on: false });
+      off1.then((f) => f());
+      off2.then((f) => f());
+    };
+  }, []);
+  const ACTION_TEXT: Record<string, string> = {
+    Start: "Started listening",
+    StartCommand: "Started an edit by voice",
+    MakeCommand: "Switched to edit by voice",
+    Finish: "Finished, typing it now",
+    Cancel: "Cancelled",
+    PasteLast: "Pasted your last dictation",
+  };
+
   return (
     <div className="page">
       <div className="head">
@@ -89,6 +115,50 @@ export default function ShortcutsPage({ settings: s, save }: { settings: Setting
           <Icon name="rotate" size={15} />
           Reset to default
         </button>
+      </div>
+
+      {listenerError && (
+        <div className="banner error" role="alert" style={{ maxWidth: "none" }}>
+          <Icon name="alert" size={16} />
+          <div>Yap can't read your keyboard ({listenerError}). Quit Yap from the tray and open it again. If you run apps as administrator, run Yap that way too.</div>
+        </div>
+      )}
+
+      <div className="card tester">
+        <div>
+          <div className="row-label">Try it here</div>
+          <div className="row-hint">Press any shortcut. If the keys light up, Yap hears them.</div>
+        </div>
+        <div className="tester-keys" aria-live="polite">
+          {seen.keys.length ? <Keys combo={seen.keys} /> : <span className="faint small">Waiting for keys…</span>}
+        </div>
+        <div className={lastAction ? "tester-action on" : "tester-action"}>
+          {lastAction ? ACTION_TEXT[lastAction] ?? lastAction : "Nothing yet"}
+        </div>
+      </div>
+
+      <div className="card">
+        <div className="row-label">Quick pick for push to talk</div>
+        <div className="presets">
+          {PTT_PRESETS.map((p) => {
+            const on = sc.push_to_talk.length === 1 && sameCombo(sc.push_to_talk[0], p.combo);
+            return (
+              <button
+                key={p.combo.join("+")}
+                className={on ? "preset on" : "preset"}
+                aria-pressed={on}
+                onClick={() => {
+                  const check = checkCombo(p.combo, "push_to_talk", { ...sc, push_to_talk: [] });
+                  if (check?.level === "error") setPending({ action: "push_to_talk", combo: p.combo, check });
+                  else apply({ ...sc, push_to_talk: [p.combo] });
+                }}
+              >
+                <Keys combo={p.combo} />
+                <span className="preset-note">{p.note}</span>
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       <div className="card flush">

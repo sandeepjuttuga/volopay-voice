@@ -114,3 +114,14 @@ form.row{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end}
 @media (prefers-reduced-motion:reduce){*{animation:none !important;transition:none !important}}
 
 .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+
+.update-banner{display:flex;align-items:center;gap:14px;margin-bottom:6px;padding:12px 12px 12px 14px;border-radius:14px;border:1px solid color-mix(in oklab,var(--accent) 35%,transparent);background:linear-gradient(120deg,var(--accent-soft),transparent 80%),var(--surface)}
+.update-banner[hidden]{display:none}
+.upd-icon{width:34px;height:34px;border-radius:10px;flex:none;display:flex;align-items:center;justify-content:center;color:#fff;background:linear-gradient(135deg,#8b5cf6,#6a4ce2)}
+.upd-icon svg{width:16px;height:16px}
+.tag-upd{margin-left:8px;font-size:11px;font-weight:600;color:var(--accent-ink);background:var(--accent-soft);border-radius:999px;padding:2px 8px}
+.sc-table td{vertical-align:middle;padding:14px 12px}
+.sc-table td:first-child{width:40%}
+.sc-keys{display:flex;flex-wrap:wrap;gap:10px}
+.keys{display:inline-flex;gap:5px;padding:4px;border-radius:10px;background:var(--raise);border:1px solid var(--line)}
+.keys kbd{font:600 12.5px Inter,system-ui,sans-serif;padding:4px 9px;border-radius:7px;background:var(--surface-solid);border:1px solid var(--line-strong);border-bottom-width:2px;color:var(--ink)}

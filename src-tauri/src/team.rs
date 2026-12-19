@@ -109,6 +109,17 @@ pub async fn fetch_config(http: &reqwest::Client, base: &str, token: &str) -> st
     res.json().await.map_err(|e| FetchError::Other(e.into()))
 }
 
+/// Tell the website which shortcuts and styles this app uses, so it can show them.
+pub async fn push_prefs(http: &reqwest::Client, base: &str, token: &str, prefs: serde_json::Value) {
+    let _ = http
+        .post(format!("{base}/v1/prefs"))
+        .bearer_auth(token)
+        .header("x-app-version", env!("CARGO_PKG_VERSION"))
+        .json(&prefs)
+        .send()
+        .await;
+}
+
 pub async fn stats(http: &reqwest::Client, base: &str, token: &str, tz: i32) -> Result<serde_json::Value> {
     let res = http.get(format!("{base}/v1/stats?tz={tz}")).bearer_auth(token).send().await
         .context("Couldn't load your stats. Check your internet connection")?;

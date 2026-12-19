@@ -41,6 +41,15 @@ export async function v1(req: Request, env: Env, path: string, url: URL): Promis
   if (path === "/stats" && req.method === "GET") return json(await stats(env, me.id, Number(url.searchParams.get("tz") ?? 0)));
   if (path === "/audio/transcriptions" && req.method === "POST") return transcribe(req, env, me);
   if (path === "/chat/completions" && req.method === "POST") return chat(req, env, me);
+  if (path === "/prefs" && req.method === "POST") {
+    // The app's shortcuts and styles, shown read-only on the website.
+    const text = await req.text();
+    if (text.length > 20000) return json({ error: "Too large" }, 413);
+    let parsed: unknown;
+    try { parsed = JSON.parse(text); } catch { return json({ error: "Bad JSON" }, 400); }
+    await env.DB.prepare("UPDATE accounts SET prefs = ? WHERE id = ?").bind(JSON.stringify({ ...(parsed as object), at: Date.now() }), me.id).run();
+    return json({ ok: true });
+  }
   if (path === "/signout" && req.method === "POST") {
     const t = bearer(req);
     if (t) await env.DB.prepare("DELETE FROM devices WHERE token_hash = ?").bind(await sha256(t)).run();

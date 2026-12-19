@@ -43,8 +43,10 @@ kbd{font:600 12px Inter,system-ui;background:var(--surface-solid);border:1px sol
   <nav class="side" aria-label="Sections">
     <a class="brand" href="/app"><span class="logo"></span>{{APP}}</a>
     <button class="nav active" data-tab="home" data-icon="home">Home</button>
+    <button class="nav" data-tab="shortcuts" data-icon="keyboard">Shortcuts</button>
     <button class="nav" data-tab="dictionary" data-icon="book">Dictionary</button>
     <button class="nav" data-tab="snippets" data-icon="zap">Snippets</button>
+    <button class="nav" data-tab="style" data-icon="type">Style by app</button>
     <button class="nav" data-tab="history" data-icon="clock">History</button>
     <button class="nav" data-tab="account" data-icon="settings">Settings</button>
     <div class="foot">
@@ -58,6 +60,13 @@ kbd{font:600 12px Inter,system-ui;background:var(--surface-solid);border:1px sol
     </div>
   </nav>
   <main class="content">
+
+    <div class="update-banner" id="updBanner" hidden>
+      <span class="upd-icon" data-icon="sparkles"></span>
+      <div style="flex:1"><div style="font-weight:650" id="updTitle"></div><div class="small muted" id="updText"></div></div>
+      <a class="btn primary small" href="/download/Yap-Setup.exe" data-icon="download">Download update</a>
+      <button class="iconbtn" type="button" id="updClose" aria-label="Hide">✕</button>
+    </div>
 
     <section class="page" data-page="home">
       <div class="hello">
@@ -101,6 +110,17 @@ kbd{font:600 12px Inter,system-ui;background:var(--surface-solid);border:1px sol
           <p class="empty" id="apps-empty" hidden>Dictate in a few apps and you'll see where you talk the most.</p>
         </section>
       </div>
+    </section>
+
+    <section class="page" data-page="shortcuts" hidden>
+      <div><h1>Shortcuts</h1><p class="sub">The keys your {{APP}} app listens for. To change them, open the app and go to Shortcuts: click the pencil and press any keys or a mouse button. Changes show up here.</p></div>
+      <div class="card"><div class="scroll"><table class="sc-table"><tbody id="scRows"></tbody></table></div></div>
+      <p class="small faint" id="scNote"></p>
+    </section>
+
+    <section class="page" data-page="style" hidden>
+      <div><h1>Style by app</h1><p class="sub">{{APP}} writes differently depending on the app you're in. Edit these in the app under Style by app; they show up here.</p></div>
+      <div id="styleList" style="display:flex;flex-direction:column;gap:14px"></div>
     </section>
 
     <section class="page" data-page="dictionary" hidden>
@@ -169,7 +189,7 @@ kbd{font:600 12px Inter,system-ui;background:var(--surface-solid);border:1px sol
 <script>
 /*LIB*/
 (function () {
-  var TABS = ["home", "dictionary", "snippets", "history", "account"];
+  var TABS = ["home", "shortcuts", "dictionary", "snippets", "style", "history", "account"];
   function show(tab) {
     document.querySelectorAll(".side [data-tab]").forEach(function (b) { b.classList.toggle("active", b.getAttribute("data-tab") === tab); });
     document.querySelectorAll("[data-page]").forEach(function (p) { p.hidden = p.getAttribute("data-page") !== tab; });
@@ -177,8 +197,62 @@ kbd{font:600 12px Inter,system-ui;background:var(--surface-solid);border:1px sol
     if (tab === "snippets") loadSnips();
     if (tab === "account") paintThemeSeg();
     if (tab === "history") loadHistory();
+    if (tab === "shortcuts" || tab === "style") loadPrefs();
     history.replaceState(null, "", "#" + tab);
   }
+  var DEFAULT_PREFS = {
+    shortcuts: { push_to_talk: [["Ctrl", "Shift"]], hands_free: [["Ctrl", "Shift", "Space"]], double_tap_hands_free: true, edit_by_voice: [["Ctrl", "Alt"]], paste_last: [["Alt", "Shift", "V"]], cancel: [["Esc"]] },
+    modes: [], modes_enabled: true,
+  };
+  var ACTIONS = [
+    ["push_to_talk", "Push to talk", "Hold to talk, let go and it types."],
+    ["hands_free", "Hands-free", "Press once to start, again to stop."],
+    ["edit_by_voice", "Edit by voice", "Select text, hold, and say what to change."],
+    ["paste_last", "Paste last dictation", "Types your last dictation again."],
+    ["cancel", "Cancel", "Throws away the recording in progress."],
+  ];
+  var KEY_LABEL = { RightCtrl: "Right Ctrl", LeftCtrl: "Left Ctrl", RightAlt: "Right Alt", LeftAlt: "Left Alt", Mouse4: "Mouse 4", Mouse5: "Mouse 5", MiddleClick: "Middle click" };
+  function keysEl(combo) { return el("span", { class: "keys" }, combo.map(function (k) { return el("kbd", { text: KEY_LABEL[k] || k }); })); }
+  function loadPrefs() {
+    call("GET", "/api/prefs").then(function (r) {
+      var p = r.prefs || DEFAULT_PREFS;
+      var sc = p.shortcuts || DEFAULT_PREFS.shortcuts;
+      var body = $("scRows"); body.textContent = "";
+      ACTIONS.forEach(function (a) {
+        var list = sc[a[0]] || [];
+        var keys = el("td", { class: "sc-keys" }, list.length ? list.map(keysEl) : [el("span", { class: "muted", text: "Not set" })]);
+        body.appendChild(el("tr", null, [el("td", null, [el("div", { style: "font-weight:600", text: a[1] }), el("div", { class: "small muted", text: a[2] })]), keys]));
+      });
+      body.appendChild(el("tr", null, [el("td", null, [el("div", { style: "font-weight:600", text: "Double-tap for hands-free" }), el("div", { class: "small muted", text: "Tap push to talk twice quickly." })]), el("td", { text: sc.double_tap_hands_free ? "On" : "Off" })]));
+      $("scNote").textContent = r.prefs ? "From your app" + (p.version ? " (version " + p.version + ")" : "") + ", updated " + ago(p.at) + "." : "These are the defaults. Your own shortcuts show here once {{APP}} 0.4.2 or newer is signed in.";
+      var list = $("styleList"); list.textContent = "";
+      var modes = p.modes || [];
+      if (!modes.length) list.appendChild(el("div", { class: "card muted", text: "Your styles show here once {{APP}} 0.4.2 or newer is signed in." }));
+      if (modes.length && p.modes_enabled === false) list.appendChild(el("div", { class: "card muted", text: "Style by app is turned off in your app." }));
+      modes.forEach(function (m) {
+        list.appendChild(el("div", { class: "card" }, [
+          el("div", { style: "display:flex;justify-content:space-between;gap:12px" }, [el("h2", { text: m.name }), el("span", { class: "small faint", text: (m.match_apps || []).join(", ") })]),
+          el("p", { class: "muted", style: "margin:0;white-space:pre-wrap;line-height:1.55", text: m.style }),
+        ]));
+      });
+    }).catch(function (e) { toast(e.message); });
+  }
+
+  // Tell people when their computer runs an older Yap than the one on the website.
+  function newer(a, b) { var x = String(a).split(".").map(Number), y = String(b || "0").split(".").map(Number); for (var i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; }
+  var latestVer = null, myDevices = [];
+  function paintUpdate() {
+    if (!latestVer || sessionStorage.getItem("yap-upd-hide") === latestVer.version) { $("updBanner").hidden = true; return; }
+    var old = myDevices.filter(function (d) { return d.version && newer(latestVer.version, d.version); });
+    $("updBanner").hidden = old.length === 0;
+    if (!old.length) return;
+    $("updTitle").textContent = "{{APP}} " + latestVer.version + " is out";
+    var first = (latestVer.notes || [])[0];
+    $("updText").textContent = (old.length === 1 ? (old[0].name || "Your computer") + " has " + old[0].version + "." : old.length + " of your computers have an older version.") + (first ? " New: " + first + "." : "") + " The app also offers it in one click.";
+  }
+  fetch("/latest.json", { cache: "no-store" }).then(function (r) { return r.ok ? r.json() : null; }).then(function (l) { latestVer = l; paintUpdate(); }).catch(function () {});
+  $("updClose").addEventListener("click", function () { if (latestVer) sessionStorage.setItem("yap-upd-hide", latestVer.version); $("updBanner").hidden = true; });
+
   var histRows = [];
   function paintHistory() {
     var q = ($("h-search").value || "").trim().toLowerCase();
@@ -227,9 +301,10 @@ kbd{font:600 12px Inter,system-ui;background:var(--surface-solid);border:1px sol
       ["s2", "s3"].forEach(function (id) { $(id).classList.toggle("done", has); $(id).textContent = has ? "✓" : id.slice(1); });
       if (m.usage.dictations > 0) { $("s4").classList.add("done"); $("s4").textContent = "✓"; }
       $("setup").hidden = has && m.usage.dictations > 0;
+      myDevices = m.devices; paintUpdate();
       var tb = $("devices"); tb.textContent = "";
       m.devices.forEach(function (d) {
-        tb.appendChild(el("tr", null, [el("td", { text: (d.name || "Computer") + (d.os ? " · " + d.os : "") }), el("td", { text: d.version || "–" }), el("td", { class: "muted", text: ago(d.last_seen) }),
+        tb.appendChild(el("tr", null, [el("td", { text: (d.name || "Computer") + (d.os ? " · " + d.os : "") }), el("td", null, [document.createTextNode(d.version || "–"), latestVer && d.version && newer(latestVer.version, d.version) ? el("span", { class: "tag-upd", text: "Update available" }) : null].filter(Boolean)), el("td", { class: "muted", text: ago(d.last_seen) }),
           el("td", { style: "text-align:right" }, [el("button", { class: "link bad", type: "button", text: "Sign out", on: { click: function () { if (confirm("Sign this computer out of {{APP}}?")) call("DELETE", "/api/devices/" + d.id).then(loadMe); } } })])]));
       });
       if (!has) tb.appendChild(el("tr", null, [el("td", { colspan: "4", class: "muted", text: "No computers yet. Install the app and click Sign in." })]));

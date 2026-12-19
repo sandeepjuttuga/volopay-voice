@@ -24,6 +24,10 @@ export async function api(req: Request, env: Env, path: string, url: URL): Promi
   // ----- me -----
   if (path === "/me" && req.method === "GET") return json(await mePayload(env, me));
   if (path === "/stats" && req.method === "GET") return json(await stats(env, me.id, Number(url.searchParams.get("tz") ?? 0)));
+  if (path === "/prefs" && req.method === "GET") {
+    const row = await env.DB.prepare("SELECT prefs FROM accounts WHERE id = ?").bind(me.id).first<{ prefs: string | null }>();
+    return json({ prefs: row?.prefs ? JSON.parse(row.prefs) : null });
+  }
   if (path === "/history" && req.method === "GET") {
     // When, which app and how many words. The text itself is never sent to or stored on the server.
     const rows = await env.DB.prepare(

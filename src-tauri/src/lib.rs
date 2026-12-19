@@ -168,8 +168,9 @@ fn on_hotkey(app: &AppHandle, ev: HotkeyEvent) {
             let last = state.history.lock().unwrap().first().map(|h| h.text.clone());
             if let Some(text) = last {
                 let method = state.settings.lock().unwrap().paste_method.clone();
+                let keys = state.keys.clone();
                 std::thread::spawn(move || {
-                    std::thread::sleep(Duration::from_millis(150));
+                    wait_for_keys_up(&keys);
                     let _ = paste::insert_text(&text, &method);
                 });
             }
@@ -226,6 +227,16 @@ fn on_hotkey(app: &AppHandle, ev: HotkeyEvent) {
     }
 }
 
+/// Pasting sends Ctrl+V; if the person is still holding Alt or Shift from a shortcut,
+/// the app would see Ctrl+Alt+V instead. Wait (briefly) for those keys to come up.
+fn wait_for_keys_up(keys: &hotkey::Control) {
+    let until = Instant::now() + Duration::from_millis(1500);
+    std::thread::sleep(Duration::from_millis(60));
+    while Instant::now() < until && !keys.engine.lock().unwrap().held().is_empty() {
+        std::thread::sleep(Duration::from_millis(30));
+    }
+}
+
 /// Sends the live mic level to the pill about 12 times a second while recording.
 fn spawn_level_feed(app: AppHandle, level: Arc<std::sync::atomic::AtomicU32>) {
     std::thread::spawn(move || loop {
@@ -248,9 +259,14 @@ async fn process(app: &AppHandle, recording: audio::Recording, session: Session)
 
     // A voice command needs the selected text; grab it before anything else changes focus.
     let selected = if session.command {
-        let sel = tauri::async_runtime::spawn_blocking(paste::copy_selection).await??;
+        let keys = state.keys.clone();
+        let sel = tauri::async_runtime::spawn_blocking(move || {
+            wait_for_keys_up(&keys);
+            paste::copy_selection()
+        })
+        .await??;
         if sel.is_none() {
-            anyhow::bail!("Select some text first, then hold Shift + your key");
+            anyhow::bail!("Select some text first, then hold your edit-by-voice shortcut");
         }
         sel
     } else {
@@ -283,7 +299,11 @@ async fn process(app: &AppHandle, recording: audio::Recording, session: Session)
 
     let method = settings.paste_method.clone();
     let to_paste = text.clone();
-    let pasted = tauri::async_runtime::spawn_blocking(move || paste::insert_text(&to_paste, &method))
+    let keys = state.keys.clone();
+    let pasted = tauri::async_runtime::spawn_blocking(move || {
+        wait_for_keys_up(&keys);
+        paste::insert_text(&to_paste, &method)
+    })
         .await
         .map(|r| r.is_ok())
         .unwrap_or(false);
@@ -317,7 +337,28 @@ fn spawn_team_sync(app: AppHandle) {
     });
 }
 
+fn prefs_json(s: &Settings) -> serde_json::Value {
+    serde_json::json!({
+        "shortcuts": s.shortcuts,
+        "modes": s.modes,
+        "modes_enabled": s.modes_enabled,
+        "version": env!("CARGO_PKG_VERSION"),
+    })
+}
+
+async fn push_prefs(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    let (server, prefs) = {
+        let s = state.settings.lock().unwrap();
+        (s.team_server.clone(), prefs_json(&s))
+    };
+    if let (Some(base), Some(token)) = (server, settings::get_team_token()) {
+        team::push_prefs(&state.http, &base, &token, prefs).await;
+    }
+}
+
 async fn sync_team(app: &AppHandle) {
+    push_prefs(app).await;
     let state = app.state::<AppState>();
     let server = state.settings.lock().unwrap().team_server.clone();
     if let (Some(base), Some(token)) = (server, settings::get_team_token()) {
@@ -375,6 +416,8 @@ fn save_settings(app: AppHandle, state: tauri::State<AppState>, mut settings: Se
     let _ = if settings.start_at_login { autolaunch.enable() } else { autolaunch.disable() };
     *state.settings.lock().unwrap() = settings;
     let _ = app.emit("settings-changed", ());
+    let handle = app.clone();
+    tauri::async_runtime::spawn(async move { push_prefs(&handle).await });
     Ok(())
 }
 

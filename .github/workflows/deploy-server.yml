@@ -72,8 +72,9 @@ jobs:
           gh run download "$run_id" -R "$GITHUB_REPOSITORY" -n volopay-voice-windows -D /tmp/installer
           exe=$(find /tmp/installer -name '*.exe' | head -1)
           msi=$(find /tmp/installer -name '*.msi' | head -1)
-          [ -n "$exe" ] && cp "$exe" public/download/VolopayVoice-Setup.exe
-          [ -n "$msi" ] && cp "$msi" public/download/VolopayVoice.msi
+          # Yap-* are the current names; the old VolopayVoice-* links keep working.
+          [ -n "$exe" ] && cp "$exe" public/download/Yap-Setup.exe && cp "$exe" public/download/VolopayVoice-Setup.exe
+          [ -n "$msi" ] && cp "$msi" public/download/Yap.msi && cp "$msi" public/download/VolopayVoice.msi
           ls -la public/download
 
       - name: Create the database if needed

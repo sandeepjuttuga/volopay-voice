@@ -15,7 +15,7 @@ jobs:
       - name: Pages and API
         run: |
           set -x
-          for p in / /login /signup /download /app /admin /robots.txt /auth/google; do
+          for p in / /login /signup /download /app /admin /robots.txt /auth/google /logo.svg /favicon.png; do
             curl -s -o /dev/null -w "$p %{http_code} %{redirect_url}\n" "$B$p"
           done
           curl -s -D - -o /tmp/login.html "$B/login" | head -20
@@ -23,7 +23,7 @@ jobs:
           curl -s -D - -H 'content-type: application/json' -H 'x-vv: 1' -d '{"email":"nobody@example.com","password":"wrongpassword"}' "$B/api/auth/login"
           echo
           curl -s -D - -o /dev/null "$B/auth/google?next=/app" | grep -i -E '^(location|set-cookie|HTTP)'
-          for f in VolopayVoice-Setup.exe VolopayVoice.msi; do
+          for f in Yap-Setup.exe Yap.msi VolopayVoice-Setup.exe; do
             curl -s -D /tmp/h -o /tmp/$f "$B/download/$f"; grep -i -E '^(HTTP|content-type|content-length|content-disposition)' /tmp/h; ls -l /tmp/$f; file /tmp/$f
           done
           curl -s -D - -X POST -H 'content-type: application/json' -d '{"device":"smoke","os":"linux","version":"0"}' "$B/v1/connect/start"

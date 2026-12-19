@@ -1,7 +1,8 @@
 /** Desktop app API (/v1/*). Devices sign in through the browser and then use a bearer token. */
-import { monthlyLimitMinutes, usageThisMonth } from "./api";
+import { usageThisMonth } from "./api";
+import { stats } from "./stats";
 import { accountById } from "./auth";
-import { Account, Env, bearer, countWords, json, sha256, shortCode } from "./util";
+import { Account, Env, FAIR_USE_MINUTES, bearer, countWords, json, sha256, shortCode } from "./util";
 
 const GROQ = "https://api.groq.com/openai/v1";
 const STT_MODEL = "whisper-large-v3-turbo";
@@ -37,6 +38,7 @@ export async function v1(req: Request, env: Env, path: string, url: URL): Promis
   if (!me) return json({ error: "Signed out. Sign in again in Settings." }, 401);
 
   if (path === "/config" && req.method === "GET") return json(await config(env, me));
+  if (path === "/stats" && req.method === "GET") return json(await stats(env, me.id, Number(url.searchParams.get("tz") ?? 0)));
   if (path === "/audio/transcriptions" && req.method === "POST") return transcribe(req, env, me);
   if (path === "/chat/completions" && req.method === "POST") return chat(req, env, me);
   if (path === "/signout" && req.method === "POST") {
@@ -84,13 +86,13 @@ async function config(env: Env, me: Account) {
     snippets,
     modes,
     llm_model: null,
-    usage: { minutes: Math.round(usage.secs / 6) / 10, limit_minutes: await monthlyLimitMinutes(env, me) },
+    usage: { minutes: Math.round(usage.secs / 6) / 10, limit_minutes: 0 },
   };
 }
 
 async function overLimit(env: Env, me: Account): Promise<boolean> {
-  const [usage, limit] = await Promise.all([usageThisMonth(env, me.id), monthlyLimitMinutes(env, me)]);
-  return usage.secs >= limit * 60;
+  const usage = await usageThisMonth(env, me.id);
+  return usage.secs >= FAIR_USE_MINUTES * 60;
 }
 
 async function upstream(url: string, init: RequestInit): Promise<Response | null> {
@@ -103,7 +105,7 @@ async function upstream(url: string, init: RequestInit): Promise<Response | null
 }
 
 async function transcribe(req: Request, env: Env, me: Account): Promise<Response> {
-  if (await overLimit(env, me)) return json({ error: { message: "Monthly dictation limit reached. Ask your workspace admin to raise it." } }, 429);
+  if (await overLimit(env, me)) return json({ error: { message: "You've reached this month's fair-use limit. It resets on the 1st." } }, 429);
   const started = Date.now();
   const form = await req.formData();
   const file = form.get("file") as unknown;
@@ -126,8 +128,9 @@ async function transcribe(req: Request, env: Env, me: Account): Promise<Response
   if (res.ok) {
     // 16 kHz, 16-bit mono WAV from the app: 32,000 bytes per second after a 44-byte header.
     const seconds = Math.max(0, (audio.size - 44) / 32000);
-    await env.DB.prepare("INSERT INTO usage (account_id, workspace_id, at, kind, audio_seconds, words, ms) VALUES (?, ?, ?, 'stt', ?, ?, ?)")
-      .bind(me.id, me.workspace_id, Date.now(), seconds, countWords(data.text || ""), Date.now() - started)
+    const app = (req.headers.get("x-app") || "").replace(/\.exe$/i, "").replace(/[^\w .+-]/g, "").trim().slice(0, 40) || null;
+    await env.DB.prepare("INSERT INTO usage (account_id, workspace_id, at, kind, audio_seconds, words, ms, app) VALUES (?, ?, ?, 'stt', ?, ?, ?, ?)")
+      .bind(me.id, me.workspace_id, Date.now(), seconds, countWords(data.text || ""), Date.now() - started, app)
       .run();
   }
   return json(data, res.status);

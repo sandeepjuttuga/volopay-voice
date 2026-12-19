@@ -1,5 +1,6 @@
 /** JSON API for the web app (/api/*) and the workspace admin (/api/admin/*). Cookie session auth. */
 import { googleEnabled, logout, sessionAccount } from "./auth";
+import { stats } from "./stats";
 import {
   Account, DEFAULT_MONTHLY_MINUTES, Env, PUBLIC_DOMAINS, emailDomain, json, monthStart, newId, randomToken, sha256,
   validEmail,
@@ -22,6 +23,7 @@ export async function api(req: Request, env: Env, path: string, url: URL): Promi
 
   // ----- me -----
   if (path === "/me" && req.method === "GET") return json(await mePayload(env, me));
+  if (path === "/stats" && req.method === "GET") return json(await stats(env, me.id, Number(url.searchParams.get("tz") ?? 0)));
   if (path === "/me" && req.method === "POST") {
     const name = String(body.name || "").trim().slice(0, 80);
     if (name) await env.DB.prepare("UPDATE accounts SET name = ? WHERE id = ?").bind(name, me.id).run();
@@ -63,6 +65,7 @@ export async function api(req: Request, env: Env, path: string, url: URL): Promi
 
   // ----- workspaces -----
   if (path === "/workspaces" && req.method === "POST") {
+    if (!env.WORKSPACES) return json({ error: "Workspaces are not available." }, 404);
     if (me.workspace_id) return json({ error: "You're already in a workspace." }, 409);
     const name = String(body.name || "").trim().slice(0, 80);
     if (!name) return json({ error: "Give your workspace a name." }, 400);

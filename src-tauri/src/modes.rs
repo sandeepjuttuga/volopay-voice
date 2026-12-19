@@ -50,6 +50,30 @@ pub fn focused_app() -> FocusedApp {
     }
 }
 
+/// A friendly name for the app you were typing in, for your stats ("Slack", "Gmail", "Code").
+/// Web apps are recognised from the window title, so Gmail in Chrome counts as Gmail.
+pub fn app_label(focused: &FocusedApp) -> String {
+    const SITES: &[(&str, &str)] = &[
+        ("gmail", "Gmail"), ("outlook", "Outlook"), ("slack", "Slack"), ("whatsapp", "WhatsApp"),
+        ("chatgpt", "ChatGPT"), ("claude", "Claude"), ("notion", "Notion"), ("linkedin", "LinkedIn"),
+        ("microsoft teams", "Teams"), ("google docs", "Google Docs"), ("docs.google", "Google Docs"),
+        ("jira", "Jira"), ("github", "GitHub"), ("discord", "Discord"), ("telegram", "Telegram"),
+    ];
+    let title = focused.title.to_lowercase();
+    let app = focused.app.to_lowercase();
+    for (key, name) in SITES {
+        if title.contains(key) || app.contains(key) {
+            return name.to_string();
+        }
+    }
+    let stem = focused.app.trim_end_matches(".exe").trim_end_matches(".EXE");
+    let mut c = stem.chars();
+    match c.next() {
+        Some(f) => f.to_uppercase().collect::<String>() + c.as_str(),
+        None => String::new(),
+    }
+}
+
 pub fn pick<'a>(modes: &'a [AppMode], focused: &FocusedApp) -> Option<&'a AppMode> {
     let app = focused.app.to_lowercase();
     let title = focused.title.to_lowercase();
@@ -63,6 +87,14 @@ pub fn pick<'a>(modes: &'a [AppMode], focused: &FocusedApp) -> Option<&'a AppMod
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn labels_apps() {
+        let f = |app: &str, title: &str| super::app_label(&super::FocusedApp { app: app.into(), title: title.into() });
+        assert_eq!(f("chrome.exe", "Inbox (3) - me@x.com - Gmail"), "Gmail");
+        assert_eq!(f("Code.exe", "main.rs - yap"), "Code");
+        assert_eq!(f("", ""), "");
+    }
+
     use super::*;
 
     #[test]

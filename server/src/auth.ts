@@ -38,6 +38,8 @@ export async function logout(req: Request, env: Env): Promise<Response> {
 
 /** New accounts join a workspace that has auto-join on for their email domain. */
 async function autoJoin(env: Env, accountId: string, email: string): Promise<void> {
+  // Workspaces are hidden while the product is individual-only.
+  if (!env.WORKSPACES) return;
   const domain = emailDomain(email);
   if (!domain || PUBLIC_DOMAINS.has(domain)) return;
   const ws = await env.DB.prepare("SELECT id FROM workspaces WHERE domain = ? AND auto_join = 1").bind(domain).first<{ id: string }>();

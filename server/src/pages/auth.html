@@ -2,13 +2,13 @@
 <html lang="en">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Volopay Voice · Sign in</title>
+<title>{{APP}} · Sign in</title>
 <style>
 /*STYLE*/
 .wrap{min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:32px 16px;gap:20px}
-.box{width:100%;max-width:400px;background:#fff;border:1px solid var(--line);border-radius:16px;padding:28px;display:flex;flex-direction:column;gap:16px}
-.google{display:flex;align-items:center;justify-content:center;gap:10px;height:44px;border:1px solid #d5d7de;border-radius:10px;background:#fff;font-weight:600;font-size:14px;color:var(--ink);text-decoration:none}
-.google:hover{background:#fafafb}
+.box{width:100%;max-width:400px;background:var(--surface-solid);border:1px solid var(--line);border-radius:16px;padding:28px;display:flex;flex-direction:column;gap:16px}
+.google{display:flex;align-items:center;justify-content:center;gap:10px;height:44px;border:1px solid var(--line-strong);border-radius:10px;background:var(--surface-solid);font-weight:600;font-size:14px;color:var(--ink);text-decoration:none}
+.google:hover{background:var(--raise)}
 .or{display:flex;align-items:center;gap:12px;color:var(--muted);font-size:12px}
 .or::before,.or::after{content:"";flex:1;height:1px;background:var(--line)}
 form{display:flex;flex-direction:column;gap:12px}
@@ -18,7 +18,7 @@ form .btn{height:44px}
 </head>
 <body>
 <div class="wrap">
-  <a class="brand" href="/"><span class="logo"></span>Volopay Voice</a>
+  <a class="brand" href="/"><span class="logo"></span>{{APP}}</a>
   <div class="box">
     <div><h1 id="title">Log in</h1><p class="sub" id="subtitle">Welcome back.</p></div>
     <a class="google" id="google" href="/auth/google" hidden>
@@ -47,9 +47,9 @@ form .btn{height:44px}
   if (params.get("error") === "google") { $("err").hidden = false; $("err").textContent = "Google sign-in didn't work. Try again, or use your email."; }
   var q = "?next=" + encodeURIComponent(next);
   if (isSignup) {
-    document.title = "Volopay Voice · Create your account";
+    document.title = "{{APP}} · Create your account";
     $("title").textContent = "Create your account";
-    $("subtitle").textContent = "Free for up to 2 hours of dictation a month.";
+    $("subtitle").textContent = "Free. Takes 30 seconds.";
     $("nameRow").hidden = false;
     $("password").setAttribute("autocomplete", "new-password");
     $("submit").textContent = "Create account";

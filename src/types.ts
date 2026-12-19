@@ -1,6 +1,19 @@
 export type Cleanup = "light" | "standard" | "polished";
 export type PasteMethod = "paste" | "type";
-export type Hotkey = "RightCtrl" | "RightAlt" | "F9";
+export type Theme = "system" | "light" | "dark";
+export type PillPosition = "bottom" | "top";
+/** Key names, e.g. ["Ctrl", "Win"] or ["RightCtrl"] or ["Mouse4"]. */
+export type Combo = string[];
+
+export interface Shortcuts {
+  push_to_talk: Combo[];
+  hands_free: Combo[];
+  double_tap_hands_free: boolean;
+  edit_by_voice: Combo[];
+  paste_last: Combo[];
+  cancel: Combo[];
+}
+export type ShortcutAction = Exclude<keyof Shortcuts, "double_tap_hands_free">;
 
 export interface DictEntry {
   word: string;
@@ -34,7 +47,11 @@ export interface TeamStatus {
 }
 
 export interface Settings {
-  hotkey: Hotkey;
+  shortcuts: Shortcuts;
+  theme: Theme;
+  accent: string;
+  pill_position: PillPosition;
+  pill_idle_visible: boolean;
   cleanup: Cleanup;
   raw_mode: boolean;
   paste_method: PasteMethod;
@@ -52,6 +69,18 @@ export interface Settings {
   team_user: string | null;
 }
 
+export interface Stats {
+  words_today: number;
+  words_week: number;
+  words_all: number;
+  dictations_all: number;
+  minutes_saved: number;
+  wpm: number | null;
+  streak_days: number;
+  days: { day: string; words: number }[];
+  top_apps: { app: string; words: number; share: number }[];
+}
+
 export interface HistoryItem {
   text: string;
   raw: string;
@@ -67,8 +96,17 @@ export type PillState =
   | { state: "problem"; message: string }
   | { state: "hidden" };
 
-export const HOTKEY_LABEL: Record<Hotkey, string> = {
+const KEY_LABELS: Record<string, string> = {
   RightCtrl: "Right Ctrl",
+  LeftCtrl: "Left Ctrl",
   RightAlt: "Right Alt",
-  F9: "F9",
+  LeftAlt: "Left Alt",
+  Mouse4: "Mouse 4",
+  Mouse5: "Mouse 5",
+  MiddleClick: "Middle click",
+  PageUp: "Page Up",
+  PageDown: "Page Down",
+  PrintScreen: "Print Screen",
 };
+export const keyLabel = (k: string) => KEY_LABELS[k] ?? k;
+export const comboLabel = (c: Combo) => c.map(keyLabel).join(" + ");

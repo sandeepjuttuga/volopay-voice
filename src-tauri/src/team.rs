@@ -1,4 +1,4 @@
-//! Signing in to a Volopay Voice account through the browser, and syncing the
+//! Signing in to a Yap account through the browser, and syncing the
 //! dictionary, snippets and app modes the account (and its workspace) has on the server.
 
 use crate::modes::AppMode;
@@ -71,7 +71,7 @@ pub async fn connect_start(http: &reqwest::Client, base: &str) -> Result<Connect
         .json(&json!({ "device": device_name(), "os": std::env::consts::OS, "version": env!("CARGO_PKG_VERSION") }))
         .send()
         .await
-        .context("Couldn't reach Volopay Voice. Check your internet connection")?;
+        .context("Couldn't reach Yap. Check your internet connection")?;
     if !res.status().is_success() {
         return Err(anyhow!("Sign-in didn't start ({})", res.status()));
     }
@@ -107,6 +107,15 @@ pub async fn fetch_config(http: &reqwest::Client, base: &str, token: &str) -> st
         return Err(FetchError::Other(anyhow!("config: {}", res.status())));
     }
     res.json().await.map_err(|e| FetchError::Other(e.into()))
+}
+
+pub async fn stats(http: &reqwest::Client, base: &str, token: &str, tz: i32) -> Result<serde_json::Value> {
+    let res = http.get(format!("{base}/v1/stats?tz={tz}")).bearer_auth(token).send().await
+        .context("Couldn't load your stats. Check your internet connection")?;
+    if !res.status().is_success() {
+        return Err(anyhow!("Couldn't load your stats ({})", res.status()));
+    }
+    Ok(res.json().await?)
 }
 
 #[cfg(test)]

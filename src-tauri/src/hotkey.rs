@@ -1,105 +1,440 @@
-//! Global push-to-talk on a single modifier key (Right Ctrl by default).
-//! Registered shortcuts can't use a bare modifier, so we listen to raw key events with rdev.
+//! Global shortcuts, any combination: Ctrl + Win, Right Ctrl, Alt + Shift + V, F8, mouse side buttons.
+//! The OS shortcut APIs can't register a bare modifier or a mouse button, so we watch raw input
+//! events with rdev and match them against the shortcuts in Settings.
 //!
-//! - Hold the key: record while held, finish on release.
-//! - Double-tap the key: hands-free; tap once more to finish.
-//! - Esc while recording: cancel.
-//! - Shift + key: voice command on the selected text.
+//! - Push to talk: record while held, type on release. Double-tap it for hands-free.
+//! - Hands-free: press to start, press again (or push to talk) to stop.
+//!   Pressing it while holding push to talk switches to hands-free (Ctrl+Win, then Space).
+//! - Edit by voice: like push to talk, but the words change the selected text.
+//! - Paste last: types the last dictation again.
+//! - Cancel: throws the recording away.
 
-use crate::settings::Hotkey;
+use crate::settings::{Combo, Shortcuts};
+use std::collections::{BTreeSet, HashMap};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum HotkeyEvent {
     Start,
-    /// Started with Shift held: a voice command on the selected text.
+    /// A voice edit of the selected text.
     StartCommand,
+    /// Push to talk turned into a voice edit right after starting (Shift added).
+    MakeCommand,
     Finish,
     Cancel,
+    PasteLast,
+    /// The keys pressed while Settings was recording a new shortcut (None: cancelled with Esc).
+    Captured(Option<Combo>),
 }
 
 const TAP_MAX: Duration = Duration::from_millis(250);
 const DOUBLE_TAP_WINDOW: Duration = Duration::from_millis(450);
+/// Another key this soon after push to talk starts means you were typing a normal shortcut.
+const STRAY_KEY_WINDOW: Duration = Duration::from_millis(300);
+const UPGRADE_WINDOW: Duration = Duration::from_millis(600);
 
-#[derive(Default)]
-struct State {
-    key_down: bool,
-    pressed_at: Option<Instant>,
-    last_tap: Option<Instant>,
-    recording: bool,
-    hands_free: bool,
-    shift_down: bool,
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Action {
+    PushToTalk,
+    HandsFree,
+    EditByVoice,
+    PasteLast,
+    Cancel,
 }
 
-fn rdev_key(h: &Hotkey) -> rdev::Key {
-    match h {
-        Hotkey::RightCtrl => rdev::Key::ControlRight,
-        Hotkey::RightAlt => rdev::Key::AltGr,
-        Hotkey::F9 => rdev::Key::F9,
+#[derive(Debug, Clone)]
+enum Mode {
+    Idle,
+    Holding { combo: Combo, command: bool, at: Instant },
+    HandsFree,
+}
+
+/// The shortcut state machine, separate from rdev so it can be tested.
+pub struct Engine {
+    pressed: HashMap<String, Vec<&'static str>>,
+    mode: Mode,
+    last_tap: Option<(Instant, Combo)>,
+}
+
+const MODIFIER_NAMES: &[&str] = &["Ctrl", "Alt", "Shift", "Win", "LeftCtrl", "RightCtrl", "LeftAlt", "RightAlt"];
+
+fn satisfied(combo: &Combo, active: &BTreeSet<&str>) -> bool {
+    !combo.is_empty() && combo.iter().all(|k| active.contains(k.as_str()))
+}
+
+impl Engine {
+    pub fn new() -> Self {
+        Self { pressed: HashMap::new(), mode: Mode::Idle, last_tap: None }
+    }
+
+    fn active(&self) -> BTreeSet<&'static str> {
+        self.pressed.values().flatten().copied().collect()
+    }
+
+    fn bindings(sc: &Shortcuts) -> Vec<(Action, &Combo)> {
+        let mut v = Vec::new();
+        for (action, list) in [
+            (Action::PushToTalk, &sc.push_to_talk),
+            (Action::HandsFree, &sc.hands_free),
+            (Action::EditByVoice, &sc.edit_by_voice),
+            (Action::PasteLast, &sc.paste_last),
+            (Action::Cancel, &sc.cancel),
+        ] {
+            for c in list {
+                v.push((action, c));
+            }
+        }
+        v
+    }
+
+    /// A key or button went down. `id` is the physical key, `names` what it counts as.
+    pub fn down(&mut self, id: &str, names: Vec<&'static str>, sc: &Shortcuts, now: Instant) -> Vec<HotkeyEvent> {
+        if names.is_empty() || self.pressed.contains_key(id) {
+            return vec![]; // unknown key (or one we sent ourselves), or auto-repeat
+        }
+        let before = self.active();
+        self.pressed.insert(id.to_string(), names.clone());
+        let after = self.active();
+
+        // The most specific shortcut that just became complete wins (Ctrl+Win+Space over Ctrl+Win).
+        let chosen = Self::bindings(sc)
+            .into_iter()
+            .filter(|(_, c)| satisfied(c, &after) && !satisfied(c, &before))
+            .max_by_key(|(_, c)| c.len())
+            .map(|(a, c)| (a, c.clone()));
+
+        let mut out = vec![];
+        match (self.mode.clone(), chosen) {
+            (Mode::Idle, Some((Action::PushToTalk, combo))) => {
+                self.mode = Mode::Holding { combo, command: false, at: now };
+                out.push(HotkeyEvent::Start);
+            }
+            (Mode::Idle, Some((Action::EditByVoice, combo))) => {
+                self.mode = Mode::Holding { combo, command: true, at: now };
+                out.push(HotkeyEvent::StartCommand);
+            }
+            (Mode::Idle, Some((Action::HandsFree, _))) => {
+                self.mode = Mode::HandsFree;
+                out.push(HotkeyEvent::Start);
+            }
+            (Mode::Idle, Some((Action::PasteLast, _))) => out.push(HotkeyEvent::PasteLast),
+            (Mode::Idle, _) => {}
+
+            (Mode::Holding { .. }, Some((Action::HandsFree, _))) => self.mode = Mode::HandsFree,
+            (Mode::Holding { command: false, at, .. }, Some((Action::EditByVoice, combo))) if now - at < UPGRADE_WINDOW => {
+                self.mode = Mode::Holding { combo, command: true, at };
+                out.push(HotkeyEvent::MakeCommand);
+            }
+            (Mode::Holding { .. }, Some((Action::Cancel, _))) => {
+                self.mode = Mode::Idle;
+                out.push(HotkeyEvent::Cancel);
+            }
+            (Mode::Holding { combo, at, .. }, None) => {
+                let part_of_shortcut = names.iter().any(|n| combo.iter().any(|k| k == n));
+                let is_modifier = names.iter().any(|n| MODIFIER_NAMES.contains(n));
+                if !part_of_shortcut && !is_modifier && now - at < STRAY_KEY_WINDOW {
+                    self.mode = Mode::Idle;
+                    out.push(HotkeyEvent::Cancel);
+                }
+            }
+            (Mode::Holding { .. }, Some(_)) => {}
+
+            (Mode::HandsFree, Some((Action::Cancel, _))) => {
+                self.mode = Mode::Idle;
+                out.push(HotkeyEvent::Cancel);
+            }
+            (Mode::HandsFree, Some((Action::HandsFree | Action::PushToTalk | Action::EditByVoice, _))) => {
+                self.mode = Mode::Idle;
+                out.push(HotkeyEvent::Finish);
+            }
+            (Mode::HandsFree, _) => {}
+        }
+        out
+    }
+
+    pub fn up(&mut self, id: &str, sc: &Shortcuts, now: Instant) -> Vec<HotkeyEvent> {
+        if self.pressed.remove(id).is_none() {
+            return vec![];
+        }
+        let active = self.active();
+        let Mode::Holding { combo, at, .. } = self.mode.clone() else { return vec![] };
+        if satisfied(&combo, &active) {
+            return vec![];
+        }
+        self.mode = Mode::Idle;
+        if now - at >= TAP_MAX {
+            return vec![HotkeyEvent::Finish];
+        }
+        // A quick tap: the second of two quick taps means hands-free.
+        let double = sc.double_tap_hands_free
+            && self.last_tap.as_ref().map(|(t, c)| now - *t < DOUBLE_TAP_WINDOW && *c == combo).unwrap_or(false);
+        if double {
+            self.last_tap = None;
+            self.mode = Mode::HandsFree;
+            vec![]
+        } else {
+            self.last_tap = Some((now, combo));
+            vec![HotkeyEvent::Cancel] // a lone short tap is not a dictation
+        }
+    }
+
+    /// A dictation is being held or running hands-free.
+    pub fn busy(&self) -> bool {
+        !matches!(self.mode, Mode::Idle)
+    }
+
+    /// Recording stopped for another reason (an error, or the app cancelled it).
+    pub fn reset(&mut self) {
+        self.mode = Mode::Idle;
     }
 }
 
-/// Spawns the listener thread. `current` is read on every event so a hotkey change in
-/// Settings takes effect without a restart.
-pub fn spawn(current: Arc<Mutex<Hotkey>>, tx: Sender<HotkeyEvent>) {
+/// What a physical key counts as. Empty means "ignore".
+fn key_names(k: &rdev::Key) -> (String, Vec<&'static str>) {
+    use rdev::Key::*;
+    let id = format!("{k:?}");
+    let names: Vec<&'static str> = match k {
+        ControlLeft => vec!["Ctrl", "LeftCtrl"],
+        ControlRight => vec!["Ctrl", "RightCtrl"],
+        Alt => vec!["Alt", "LeftAlt"],
+        AltGr => vec!["Alt", "RightAlt"],
+        ShiftLeft | ShiftRight => vec!["Shift"],
+        MetaLeft | MetaRight => vec!["Win"],
+        Space => vec!["Space"],
+        Escape => vec!["Esc"],
+        Tab => vec!["Tab"],
+        Return => vec!["Enter"],
+        Backspace => vec!["Backspace"],
+        Delete => vec!["Delete"],
+        CapsLock => vec!["CapsLock"],
+        BackQuote => vec!["`"],
+        Insert => vec!["Insert"],
+        Home => vec!["Home"],
+        End => vec!["End"],
+        PageUp => vec!["PageUp"],
+        PageDown => vec!["PageDown"],
+        UpArrow => vec!["Up"],
+        DownArrow => vec!["Down"],
+        LeftArrow => vec!["Left"],
+        RightArrow => vec!["Right"],
+        PrintScreen => vec!["PrintScreen"],
+        ScrollLock => vec!["ScrollLock"],
+        Pause => vec!["Pause"],
+        F1 => vec!["F1"], F2 => vec!["F2"], F3 => vec!["F3"], F4 => vec!["F4"], F5 => vec!["F5"], F6 => vec!["F6"],
+        F7 => vec!["F7"], F8 => vec!["F8"], F9 => vec!["F9"], F10 => vec!["F10"], F11 => vec!["F11"], F12 => vec!["F12"],
+        Num0 => vec!["0"], Num1 => vec!["1"], Num2 => vec!["2"], Num3 => vec!["3"], Num4 => vec!["4"],
+        Num5 => vec!["5"], Num6 => vec!["6"], Num7 => vec!["7"], Num8 => vec!["8"], Num9 => vec!["9"],
+        KeyA => vec!["A"], KeyB => vec!["B"], KeyC => vec!["C"], KeyD => vec!["D"], KeyE => vec!["E"], KeyF => vec!["F"],
+        KeyG => vec!["G"], KeyH => vec!["H"], KeyI => vec!["I"], KeyJ => vec!["J"], KeyK => vec!["K"], KeyL => vec!["L"],
+        KeyM => vec!["M"], KeyN => vec!["N"], KeyO => vec!["O"], KeyP => vec!["P"], KeyQ => vec!["Q"], KeyR => vec!["R"],
+        KeyS => vec!["S"], KeyT => vec!["T"], KeyU => vec!["U"], KeyV => vec!["V"], KeyW => vec!["W"], KeyX => vec!["X"],
+        KeyY => vec!["Y"], KeyZ => vec!["Z"],
+        Comma => vec![","], Dot => vec!["."], Slash => vec!["/"], SemiColon => vec![";"], Quote => vec!["'"],
+        LeftBracket => vec!["["], RightBracket => vec!["]"], BackSlash => vec!["\\"], Minus => vec!["-"], Equal => vec!["="],
+        _ => vec![], // includes the masking key we send ourselves
+    };
+    (id, names)
+}
+
+fn button_names(b: &rdev::Button) -> (String, Vec<&'static str>) {
+    let names = match b {
+        rdev::Button::Middle => vec!["MiddleClick"],
+        rdev::Button::Unknown(1) => vec!["Mouse4"],
+        rdev::Button::Unknown(2) => vec!["Mouse5"],
+        _ => vec![], // left and right clicks are never shortcuts
+    };
+    (format!("btn-{b:?}"), names)
+}
+
+const ORDER: &[&str] = &["Ctrl", "LeftCtrl", "RightCtrl", "Alt", "LeftAlt", "RightAlt", "Shift", "Win"];
+
+/// Turn the keys held while recording a shortcut into a combo. Modifiers count for either side,
+/// unless the shortcut is a single modifier on its own (Right Ctrl).
+fn capture_combo(keys: &[Vec<&'static str>]) -> Combo {
+    if keys.len() == 1 {
+        let n = &keys[0];
+        return vec![n.last().copied().unwrap_or_default().to_string()];
+    }
+    let mut out: Vec<String> = keys.iter().filter_map(|n| n.first().map(|s| s.to_string())).collect();
+    out.sort_by_key(|k| ORDER.iter().position(|o| o == k).unwrap_or(ORDER.len()));
+    out.dedup();
+    out
+}
+
+/// Windows opens the Start menu when Win goes up with nothing else pressed in between.
+/// Sending an unassigned key while Win is down stops that (the same trick AutoHotkey uses).
+fn mask_win_key() {
+    #[cfg(target_os = "windows")]
+    std::thread::spawn(|| {
+        let _ = rdev::simulate(&rdev::EventType::KeyPress(rdev::Key::Unknown(0xE8)));
+        let _ = rdev::simulate(&rdev::EventType::KeyRelease(rdev::Key::Unknown(0xE8)));
+    });
+}
+
+pub struct Control {
+    pub capturing: AtomicBool,
+    pub engine: Mutex<Engine>,
+}
+
+impl Control {
+    pub fn new() -> Self {
+        Control { capturing: AtomicBool::new(false), engine: Mutex::new(Engine::new()) }
+    }
+}
+
+/// Spawns the listener thread. `shortcuts` is read on every event, so changes in Settings
+/// apply at once. While `capturing` is set, key presses are recorded as a new shortcut instead.
+pub fn spawn(shortcuts: Arc<Mutex<Shortcuts>>, control: Arc<Control>, tx: Sender<HotkeyEvent>) {
     std::thread::spawn(move || {
-        let state = Arc::new(Mutex::new(State::default()));
+        let mut capture_held: HashMap<String, Vec<&'static str>> = HashMap::new();
+        let mut capture_all: Vec<(String, Vec<&'static str>)> = Vec::new();
         let result = rdev::listen(move |event| {
-            let target = rdev_key(&current.lock().unwrap());
-            let mut s = state.lock().unwrap();
-            match event.event_type {
-                rdev::EventType::KeyPress(rdev::Key::ShiftLeft | rdev::Key::ShiftRight) => s.shift_down = true,
-                rdev::EventType::KeyRelease(rdev::Key::ShiftLeft | rdev::Key::ShiftRight) => s.shift_down = false,
-                rdev::EventType::KeyPress(k) if k == target => {
-                    if s.key_down {
-                        return; // auto-repeat while held
-                    }
-                    s.key_down = true;
-                    s.pressed_at = Some(Instant::now());
-                    if s.hands_free {
-                        s.hands_free = false;
-                        s.recording = false;
-                        let _ = tx.send(HotkeyEvent::Finish);
-                    } else if !s.recording {
-                        s.recording = true;
-                        let ev = if s.shift_down { HotkeyEvent::StartCommand } else { HotkeyEvent::Start };
-                        let _ = tx.send(ev);
-                    }
-                }
-                rdev::EventType::KeyRelease(k) if k == target => {
-                    s.key_down = false;
-                    if !s.recording {
+            let (down, id, names) = match &event.event_type {
+                rdev::EventType::KeyPress(k) => { let (i, n) = key_names(k); (true, i, n) }
+                rdev::EventType::KeyRelease(k) => { let (i, n) = key_names(k); (false, i, n) }
+                rdev::EventType::ButtonPress(b) => { let (i, n) = button_names(b); (true, i, n) }
+                rdev::EventType::ButtonRelease(b) => { let (i, n) = button_names(b); (false, i, n) }
+                _ => return,
+            };
+            if names.is_empty() {
+                return;
+            }
+
+            if control.capturing.load(Ordering::SeqCst) {
+                if down {
+                    if names == ["Esc"] && capture_all.is_empty() {
+                        control.capturing.store(false, Ordering::SeqCst);
+                        let _ = tx.send(HotkeyEvent::Captured(None));
                         return;
                     }
-                    let held = s.pressed_at.map(|t| t.elapsed()).unwrap_or_default();
-                    if held < TAP_MAX {
-                        let now = Instant::now();
-                        let double = s.last_tap.map(|t| now - t < DOUBLE_TAP_WINDOW).unwrap_or(false);
-                        if double {
-                            s.hands_free = true; // keep recording until the next tap
-                            s.last_tap = None;
-                        } else {
-                            s.last_tap = Some(now);
-                            s.recording = false;
-                            let _ = tx.send(HotkeyEvent::Cancel); // a lone short tap is not a dictation
-                        }
-                    } else {
-                        s.recording = false;
-                        let _ = tx.send(HotkeyEvent::Finish);
+                    if names.contains(&"Win") {
+                        mask_win_key();
+                    }
+                    capture_held.insert(id.clone(), names.clone());
+                    if !capture_all.iter().any(|(i, _)| *i == id) {
+                        capture_all.push((id, names));
+                    }
+                } else {
+                    capture_held.remove(&id);
+                    if capture_held.is_empty() && !capture_all.is_empty() {
+                        let keys: Vec<Vec<&'static str>> = capture_all.drain(..).map(|(_, n)| n).collect();
+                        control.capturing.store(false, Ordering::SeqCst);
+                        let _ = tx.send(HotkeyEvent::Captured(Some(capture_combo(&keys))));
                     }
                 }
-                rdev::EventType::KeyPress(rdev::Key::Escape) if s.recording => {
-                    s.recording = false;
-                    s.hands_free = false;
-                    let _ = tx.send(HotkeyEvent::Cancel);
-                }
-                _ => {}
+                return;
+            }
+            capture_held.clear();
+            capture_all.clear();
+
+            let sc = shortcuts.lock().unwrap().clone();
+            let now = Instant::now();
+            let mut engine = control.engine.lock().unwrap();
+            let events = if down { engine.down(&id, names.clone(), &sc, now) } else { engine.up(&id, &sc, now) };
+            let busy = engine.busy();
+            drop(engine);
+            // Keep the Start menu shut when Win is part of a shortcut that just did something,
+            // or is pressed while a dictation is running. The extra key is harmless otherwise.
+            if !events.is_empty() || (down && busy && names.contains(&"Win")) {
+                mask_win_key();
+            }
+            for ev in events {
+                let _ = tx.send(ev);
             }
         });
         if let Err(e) = result {
-            eprintln!("hotkey listener stopped: {e:?}");
+            eprintln!("shortcut listener stopped: {e:?}");
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sc() -> Shortcuts {
+        Shortcuts::default()
+    }
+    const CTRL: (&str, &[&str]) = ("ControlLeft", &["Ctrl", "LeftCtrl"]);
+    const WIN: (&str, &[&str]) = ("MetaLeft", &["Win"]);
+    const SPACE: (&str, &[&str]) = ("Space", &["Space"]);
+    const SHIFT: (&str, &[&str]) = ("ShiftLeft", &["Shift"]);
+    const C: (&str, &[&str]) = ("KeyC", &["C"]);
+
+    fn d(e: &mut Engine, k: (&str, &[&'static str]), t: Instant) -> Vec<HotkeyEvent> {
+        e.down(k.0, k.1.to_vec(), &sc(), t)
+    }
+    fn u(e: &mut Engine, k: (&str, &[&'static str]), t: Instant) -> Vec<HotkeyEvent> {
+        e.up(k.0, &sc(), t)
+    }
+
+    #[test]
+    fn hold_ctrl_win_to_talk() {
+        let mut e = Engine::new();
+        let t = Instant::now();
+        assert!(d(&mut e, CTRL, t).is_empty());
+        assert_eq!(d(&mut e, WIN, t), vec![HotkeyEvent::Start]);
+        assert!(d(&mut e, WIN, t + Duration::from_millis(50)).is_empty(), "auto-repeat ignored");
+        assert_eq!(u(&mut e, WIN, t + Duration::from_secs(2)), vec![HotkeyEvent::Finish]);
+        assert!(u(&mut e, CTRL, t + Duration::from_secs(2)).is_empty());
+    }
+
+    #[test]
+    fn add_space_for_hands_free_then_press_again_to_stop() {
+        let mut e = Engine::new();
+        let t = Instant::now();
+        d(&mut e, CTRL, t);
+        assert_eq!(d(&mut e, WIN, t), vec![HotkeyEvent::Start]);
+        assert!(d(&mut e, SPACE, t + Duration::from_millis(100)).is_empty());
+        for k in [SPACE, WIN, CTRL] {
+            assert!(u(&mut e, k, t + Duration::from_secs(1)).is_empty(), "still recording");
+        }
+        let later = t + Duration::from_secs(10);
+        d(&mut e, CTRL, later);
+        assert_eq!(d(&mut e, WIN, later), vec![HotkeyEvent::Finish]);
+    }
+
+    #[test]
+    fn shift_makes_it_a_voice_edit() {
+        let mut e = Engine::new();
+        let t = Instant::now();
+        d(&mut e, SHIFT, t);
+        d(&mut e, CTRL, t);
+        assert_eq!(d(&mut e, WIN, t), vec![HotkeyEvent::StartCommand]);
+    }
+
+    #[test]
+    fn double_tap_goes_hands_free() {
+        let mut e = Engine::new();
+        let t = Instant::now();
+        d(&mut e, CTRL, t);
+        d(&mut e, WIN, t);
+        assert_eq!(u(&mut e, WIN, t + Duration::from_millis(100)), vec![HotkeyEvent::Cancel]);
+        u(&mut e, CTRL, t + Duration::from_millis(100));
+        let t2 = t + Duration::from_millis(250);
+        d(&mut e, CTRL, t2);
+        assert_eq!(d(&mut e, WIN, t2), vec![HotkeyEvent::Start]);
+        assert!(u(&mut e, WIN, t2 + Duration::from_millis(100)).is_empty(), "now hands-free");
+    }
+
+    #[test]
+    fn typing_a_normal_shortcut_cancels() {
+        let mut s = sc();
+        s.push_to_talk = vec![vec!["RightCtrl".into()]];
+        let mut e = Engine::new();
+        let t = Instant::now();
+        assert_eq!(e.down("ControlRight", vec!["Ctrl", "RightCtrl"], &s, t), vec![HotkeyEvent::Start]);
+        assert_eq!(e.down("KeyC", vec!["C"], &s, t + Duration::from_millis(80)), vec![HotkeyEvent::Cancel]);
+        let _ = C;
+    }
+
+    #[test]
+    fn captures_combos() {
+        assert_eq!(capture_combo(&[vec!["Win"], vec!["Ctrl", "LeftCtrl"]]), vec!["Ctrl", "Win"]);
+        assert_eq!(capture_combo(&[vec!["Ctrl", "RightCtrl"]]), vec!["RightCtrl"]);
+        assert_eq!(capture_combo(&[vec!["Mouse4"]]), vec!["Mouse4"]);
+    }
 }

@@ -2,18 +2,18 @@
 <html lang="en">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Volopay Voice · Connect the app</title>
+<title>{{APP}} · Connect the app</title>
 <style>
 /*STYLE*/
 .wrap{min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:32px 16px;gap:20px}
-.box{width:100%;max-width:420px;background:#fff;border:1px solid var(--line);border-radius:16px;padding:28px;display:flex;flex-direction:column;gap:16px;text-align:center}
+.box{width:100%;max-width:420px;background:var(--surface-solid);border:1px solid var(--line);border-radius:16px;padding:28px;display:flex;flex-direction:column;gap:16px;text-align:center}
 .box .btn{height:44px}
 .dev{font-weight:600;font-size:16px}
 </style>
 </head>
 <body>
 <div class="wrap">
-  <a class="brand" href="/app"><span class="logo"></span>Volopay Voice</a>
+  <a class="brand" href="/app"><span class="logo"></span>{{APP}}</a>
   <div class="box">
     <h1 id="title">Connect the desktop app</h1>
     <p class="sub" id="msg">Checking…</p>
@@ -29,7 +29,7 @@
   var code = location.pathname.split("/").pop();
   function done() {
     $("title").textContent = "You're signed in";
-    $("msg").textContent = "Go back to the Volopay Voice app. It will be ready in a few seconds. You can close this tab.";
+    $("msg").textContent = "Go back to the {{APP}} app. It will be ready in a few seconds. You can close this tab.";
     $("dev").hidden = true; $("approve").hidden = true;
     $("cancel").textContent = "Go to your account";
   }

@@ -1,17 +1,17 @@
-# Volopay Voice
+# Yap
 
-Hold a key, speak, release, and clean text appears at your cursor in any app. An internal replacement for Wispr Flow.
+Hold a key, speak, release, and clean text appears at your cursor in any app. A Wispr Flow alternative. (It used to be called Volopay Voice; the repo, binary name and app id keep the old name so upgrades keep settings and sign-in.)
 
-**Status:** Phase 1 (personal MVP, Windows first). Plan: see the build plan doc in the project.
+**Status:** 0.4 (Windows). Download from the website, sign in with Google or email, and hold Ctrl + Win.
 
 ## How it works
 
-1. Hold **Right Ctrl** (configurable). A small pill shows you're being recorded. Esc cancels.
+1. Hold **Ctrl + Win**. A small bar shows you're being recorded. Esc cancels. Every shortcut can be changed on the **Shortcuts** page: any key combo, a single key like Right Ctrl, or a mouse button (Mouse 4/5, middle click), with up to three alternates per action.
 2. Release. Audio goes to Groq Whisper (`whisper-large-v3-turbo`) with your dictionary as a spelling hint.
 3. A fast LLM (`openai/gpt-oss-20b` on Groq) removes fillers, fixes punctuation, applies self-corrections and writes Hinglish as English.
 4. The text is pasted at your cursor (clipboard swap + Ctrl+V, then your old clipboard is restored). "Type out" mode is there for apps that block paste.
 
-Double-tap the key for hands-free dictation; tap again to finish.
+Double-tap for hands-free dictation (or press **Ctrl + Win + Space**); press again to finish. **Shift + Ctrl + Win** with text selected edits it by voice. **Alt + Shift + V** pastes your last dictation again.
 
 ## Install without building (Windows)
 
@@ -20,7 +20,7 @@ Every push to `main` builds Windows installers in GitHub Actions.
 1. Open the repo's **Actions** tab, pick the latest green **Build** run.
 2. Download **volopay-voice-windows**, unzip, run the `.msi` (or the `-setup.exe`).
 3. Windows may warn about an unknown publisher until code signing is added in Phase 3. Choose **More info → Run anyway**.
-4. Settings opens on first launch. Paste your Groq API key (from console.groq.com → API Keys). It is stored in Windows Credential Manager.
+4. Yap opens on first launch. Click **Sign in**, approve the computer in your browser, and you are set. (Advanced: use your own Groq API key instead; it is stored in Windows Credential Manager.)
 
 ## Develop on Windows
 
@@ -65,14 +65,14 @@ Audio is held in memory, sent once to Groq, and dropped. History is text only an
 
 `server/` is a Cloudflare Worker with a D1 database. It serves:
 
-- `/` the public landing page with the Windows download (`/download/VolopayVoice-Setup.exe`, published from the latest successful Build),
+- `/` the public landing page with the Windows download (`/download/Yap-Setup.exe`, published from the latest successful Build; the old `VolopayVoice-Setup.exe` link still works),
 - `/signup` and `/login`: email + password, or **Continue with Google**,
-- `/app`: each person's account (get started, personal dictionary and snippets, usage, signed-in computers, create or leave a workspace),
-- `/admin`: the dashboard for one workspace, for its owner and admins only (invite by email, roles, usage and cost, team dictionary, snippets, tone by app, monthly minutes limit, auto-join for the company email domain),
+- `/app`: each person's account (stats: words dictated, time saved, speed, streak, apps; personal dictionary and snippets; signed-in computers),
+- `/admin` and `/invite/*`: team workspaces. Hidden for now; set the Worker variable `WORKSPACES=1` to bring them back.
 - `/connect/CODE`: where people approve the desktop app after clicking **Sign in** in it,
 - `/v1/*`: the desktop app API, which proxies speech-to-text and cleanup to Groq so the Groq key never sits on a laptop, and logs usage per person.
 
-New accounts get 120 minutes of dictation a month; workspace admins can change their team's limit.
+There is no visible limit. A hidden fair-use cap of 3,000 minutes a month per person (`FAIR_USE_MINUTES` in `server/src/util.ts`) stops runaway costs.
 
 ### Deploying
 

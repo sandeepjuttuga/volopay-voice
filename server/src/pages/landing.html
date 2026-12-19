@@ -2,78 +2,110 @@
 <html lang="en">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Volopay Voice · Speak, and it types for you</title>
+<title>{{APP}} · Talk. It types.</title>
+<meta name="description" content="Hold a key, talk, let go. {{APP}} turns your voice into clean, well-written text in any app on your computer.">
 <style>
 /*STYLE*/
-.top{max-width:1120px;margin:0 auto;padding:20px 24px;display:flex;justify-content:space-between;align-items:center;gap:12px}
-.top nav{display:flex;gap:10px;align-items:center}
-.hero{max-width:1120px;margin:0 auto;padding:48px 24px 32px;display:flex;flex-wrap:wrap;gap:48px;align-items:center}
-.hero .copytext{flex:1 1 420px}
-.hero h1{font-size:46px;line-height:1.08;letter-spacing:-0.02em}
-.hero p.lead{font-size:18px;color:var(--muted);line-height:1.55;margin:18px 0 26px;max-width:520px}
+.top{max-width:1140px;margin:0 auto;padding:22px 24px;display:flex;justify-content:space-between;align-items:center;gap:12px}
+.top nav{display:flex;gap:8px;align-items:center}
+.hero{max-width:1140px;margin:0 auto;padding:56px 24px 40px;display:grid;grid-template-columns:1.05fr 1fr;gap:56px;align-items:center}
+.eyebrow{display:inline-flex;align-items:center;gap:8px;font-size:13px;font-weight:600;color:var(--accent-ink);background:var(--accent-soft);border:1px solid var(--line);padding:6px 12px;border-radius:999px}
+.eyebrow .icon{width:15px;height:15px}
+.hero h1{font-size:60px;line-height:1.02;letter-spacing:-0.045em;font-weight:800;margin:20px 0 0}
+.hero p.lead{font-size:18px;color:var(--muted);line-height:1.6;margin:20px 0 30px;max-width:520px}
 .hero .cta{display:flex;gap:12px;flex-wrap:wrap}
-.demo{flex:1 1 400px;background:#fff;border:1px solid var(--line);border-radius:16px;padding:22px;display:flex;flex-direction:column;gap:14px;box-shadow:0 12px 40px rgba(22,24,29,.06)}
-.said{font-size:14px;color:var(--muted);line-height:1.5;font-style:italic}
-.typed{font-size:15px;line-height:1.55;border:1.5px solid #6366f1;border-radius:10px;padding:12px 14px}
-.chip{align-self:center;background:#16181d;color:#fff;border-radius:22px;height:40px;display:flex;align-items:center;gap:10px;padding:0 16px;font-size:13px}
-.chip .dot{width:9px;height:9px;border-radius:50%;background:#f26b6b}
-.features{max-width:1120px;margin:0 auto;padding:24px 24px 64px;display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px}
-.feature{background:#fff;border:1px solid var(--line);border-radius:12px;padding:20px}
-.feature h2{font-size:16px;margin-bottom:8px}.feature p{margin:0;font-size:14px;color:var(--muted);line-height:1.55}
-.steps{max-width:1120px;margin:0 auto;padding:0 24px 72px}
-.steps ol{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px;padding:0;margin:16px 0 0;list-style:none;counter-reset:s}
-.steps li{background:#fff;border:1px solid var(--line);border-radius:12px;padding:20px;font-size:14px;line-height:1.55;color:var(--muted);counter-increment:s}
-.steps li::before{content:counter(s);display:inline-flex;width:26px;height:26px;border-radius:50%;background:var(--accent-soft);color:var(--accent-ink);font-weight:700;align-items:center;justify-content:center;margin-bottom:10px}
-.steps li b{display:block;color:var(--ink);margin-bottom:4px}
-footer{border-top:1px solid var(--line);padding:24px;text-align:center;font-size:13px;color:var(--muted)}
-@media (max-width:600px){.hero h1{font-size:34px}}
+.hero .cta .btn{height:48px;padding:0 22px;font-size:15px;border-radius:13px}
+.note{font-size:13px;color:var(--faint);margin-top:16px}
+.demo{position:relative;background:var(--surface);backdrop-filter:blur(20px);border:1px solid var(--line);border-radius:24px;padding:28px;display:flex;flex-direction:column;gap:18px;box-shadow:var(--shadow)}
+.demo::before{content:"";position:absolute;inset:-1px;border-radius:24px;padding:1px;background:var(--grad);-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;opacity:.5;pointer-events:none}
+.said{font-size:15px;color:var(--faint);line-height:1.6;font-style:italic}
+.typed{font-size:16px;line-height:1.6;background:var(--surface-solid);border:1px solid var(--line-strong);border-radius:14px;padding:14px 16px}
+.typed .caret{display:inline-block;width:2px;height:18px;background:var(--accent);vertical-align:-3px;margin-left:2px;animation:blink 1s steps(1) infinite}
+@keyframes blink{50%{opacity:0}}
+.chip{align-self:center;background:#121218;color:#fff;border-radius:999px;height:44px;display:flex;align-items:center;gap:12px;padding:0 18px;font-size:13px;font-weight:500;box-shadow:0 10px 30px rgba(18,18,24,.25)}
+.bars{display:flex;gap:3px;align-items:center;height:18px}
+.bars i{display:block;width:3px;border-radius:2px;background:linear-gradient(#a78bfa,#f472b6);animation:eq 1s ease-in-out infinite}
+.bars i:nth-child(1){height:8px;animation-delay:-.2s}.bars i:nth-child(2){height:16px;animation-delay:-.5s}.bars i:nth-child(3){height:11px;animation-delay:-.1s}.bars i:nth-child(4){height:18px;animation-delay:-.7s}.bars i:nth-child(5){height:9px;animation-delay:-.3s}
+@keyframes eq{0%,100%{transform:scaleY(.45)}50%{transform:scaleY(1)}}
+kbd{font:600 12px Inter,system-ui;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.18);border-radius:6px;padding:2px 7px}
+.section{max-width:1140px;margin:0 auto;padding:40px 24px}
+.section h2.big{font-size:32px;letter-spacing:-0.03em;font-weight:700;margin-bottom:8px}
+.features{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-top:24px}
+.feature{background:var(--surface);backdrop-filter:blur(16px);border:1px solid var(--line);border-radius:20px;padding:24px;box-shadow:var(--shadow);transition:transform .2s ease}
+.feature:hover{transform:translateY(-2px)}
+.feature .ic{width:40px;height:40px;border-radius:12px;background:var(--accent-soft);color:var(--accent);display:flex;align-items:center;justify-content:center;margin-bottom:16px}
+.feature .ic .icon{width:20px;height:20px}
+.feature h3{margin:0 0 6px;font-size:16px;letter-spacing:-0.01em}
+.feature p{margin:0;font-size:14px;color:var(--muted);line-height:1.6}
+.steps{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-top:24px;padding:0;list-style:none;counter-reset:s}
+.steps li{counter-increment:s;padding:22px;border-radius:20px;border:1px dashed var(--line-strong);font-size:14px;line-height:1.55;color:var(--muted)}
+.steps li::before{content:counter(s);display:inline-flex;width:30px;height:30px;border-radius:10px;background:var(--grad);color:#fff;font-weight:700;align-items:center;justify-content:center;margin-bottom:14px}
+.steps li b{display:block;color:var(--ink);margin-bottom:4px;font-size:15px}
+.final{margin:24px auto 64px;max-width:1092px;border-radius:28px;padding:48px;background:var(--grad);color:#fff;display:flex;justify-content:space-between;align-items:center;gap:24px;flex-wrap:wrap}
+.final h2{font-size:30px;letter-spacing:-0.03em;margin:0}
+.final p{margin:8px 0 0;opacity:.85}
+.final .btn{background:#fff;color:#121218;height:48px;padding:0 24px}
+footer{border-top:1px solid var(--line);padding:28px 24px;text-align:center;font-size:13px;color:var(--faint)}
+@media (max-width:900px){.hero{grid-template-columns:1fr;gap:36px;padding-top:28px}.hero h1{font-size:42px}.features{grid-template-columns:1fr}.steps{grid-template-columns:1fr 1fr}.final{margin:24px;padding:32px}}
 </style>
 </head>
 <body>
 <header class="top">
-  <a class="brand" href="/"><span class="logo"></span>Volopay Voice</a>
-  <nav><a class="btn ghost small" href="/login">Log in</a><a class="btn primary small" href="/signup">Sign up free</a></nav>
+  <a class="brand" href="/"><span class="logo"></span>{{APP}}</a>
+  <nav>
+    <button class="iconbtn theme-toggle" type="button"></button>
+    <a class="btn ghost small" href="/login">Log in</a>
+    <a class="btn primary small" href="/signup">Get {{APP}}</a>
+  </nav>
 </header>
 <main>
   <section class="hero">
-    <div class="copytext">
-      <h1>Speak. Clean text appears where you type.</h1>
-      <p class="lead">Hold one key in any app on your computer, talk naturally in English or Hinglish, and let go. Volopay Voice removes the ums, fixes the grammar, matches the tone of the app, and types it for you.</p>
+    <div>
+      <span class="eyebrow" data-icon="sparkles">Voice to text, done properly</span>
+      <h1>Talk.<br><span class="grad-text">It types.</span></h1>
+      <p class="lead">Hold a key in any app, say what you mean, let go. {{APP}} drops the ums, fixes the grammar, matches the tone of the app, and types it right where your cursor is. English and Hinglish.</p>
       <div class="cta">
-        <a class="btn primary" href="/signup">Create a free account</a>
-        <a class="btn ghost" href="/download/VolopayVoice-Setup.exe">Download for Windows</a>
+        <a class="btn primary" href="/signup">Start yapping, it's free</a>
+        <a class="btn ghost" href="/download/Yap-Setup.exe" data-icon="download">Download for Windows</a>
       </div>
-      <p class="small muted" style="margin-top:14px">Free for up to 2 hours of dictation a month. Mac version coming soon.</p>
+      <p class="note">Windows 10 and 11. Mac coming soon.</p>
     </div>
-    <div class="demo" aria-label="Example">
+    <div class="demo" aria-label="Example of a dictation">
       <div class="said">“um so basically tell priya the oxso report is, no wait, will be ready by friday and uh we'll share it in the channel”</div>
-      <div class="chip"><span class="dot"></span>Hold Right Ctrl · speaking</div>
-      <div class="typed">Hi Priya, the Oxso report will be ready by Friday. We'll share it in the channel.</div>
+      <div class="chip"><span class="bars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>Holding <kbd>Ctrl</kbd> <kbd>Win</kbd></div>
+      <div class="typed">Hi Priya, the Oxso report will be ready by Friday. We'll share it in the channel.<span class="caret"></span></div>
     </div>
   </section>
-  <section class="features" aria-label="Features">
-    <div class="feature"><h2>Works in every app</h2><p>Gmail, Slack, WhatsApp, Notion, VS Code, anything with a text box. No copy and paste.</p></div>
-    <div class="feature"><h2>Tone that fits</h2><p>Emails come out polished, chat messages stay casual, code stays exact. Automatically.</p></div>
-    <div class="feature"><h2>Your words, spelled right</h2><p>Add names, products and clients to your dictionary. Teams share one dictionary.</p></div>
-    <div class="feature"><h2>Edit by voice</h2><p>Select text and say “make this shorter” or “translate to English”. Done.</p></div>
+
+  <section class="section" aria-labelledby="why">
+    <h2 class="big" id="why">Write 3× faster than you type</h2>
+    <p class="sub">Most people speak around 150 words a minute and type about 40. {{APP}} closes the gap.</p>
+    <div class="features">
+      <div class="feature"><div class="ic" data-icon="monitor"></div><h3>Works everywhere</h3><p>Gmail, Slack, WhatsApp, Notion, VS Code, ChatGPT. If it has a text box, {{APP}} types into it.</p></div>
+      <div class="feature"><div class="ic" data-icon="wand"></div><h3>Sounds like you, only tidier</h3><p>Emails come out polished, chats stay casual, code stays exact. Filler words and false starts disappear.</p></div>
+      <div class="feature"><div class="ic" data-icon="book"></div><h3>Knows your words</h3><p>Add names, clients and jargon to your dictionary once. {{APP}} spells them right from then on.</p></div>
+      <div class="feature"><div class="ic" data-icon="zap"></div><h3>Snippets</h3><p>Say “my calendar link” and the full link appears. Set up as many shortcuts as you like.</p></div>
+      <div class="feature"><div class="ic" data-icon="sparkles"></div><h3>Edit by voice</h3><p>Select text, hold Shift + your key, and say “make this shorter” or “translate to English”.</p></div>
+      <div class="feature"><div class="ic" data-icon="flame"></div><h3>See your progress</h3><p>Words dictated, time saved and your daily streak, all on your home page.</p></div>
+    </div>
   </section>
-  <section class="steps" aria-labelledby="how">
-    <h1 id="how" style="font-size:24px">Start in two minutes</h1>
-    <ol>
-      <li><b>Create your account</b>Sign up with Google or your email.</li>
-      <li><b>Install the app</b>Download it for Windows and run the installer.</li>
-      <li><b>Sign in from the app</b>Click Sign in. Your browser confirms it's you.</li>
-      <li><b>Hold Right Ctrl and talk</b>In any app. Double-tap for hands-free.</li>
+
+  <section class="section" aria-labelledby="how">
+    <h2 class="big" id="how">Up and running in two minutes</h2>
+    <ol class="steps">
+      <li><b>Create an account</b>Google or email. Takes ten seconds.</li>
+      <li><b>Install the app</b>Download for Windows and run the installer.</li>
+      <li><b>Sign in</b>Click Sign in in the app and approve it in your browser.</li>
+      <li><b>Hold and talk</b>Hold Ctrl + Win anywhere, or any keys or mouse button you pick. Double-tap for hands-free.</li>
     </ol>
   </section>
-  <section class="steps" aria-labelledby="teams">
-    <div class="card" style="flex-direction:row;flex-wrap:wrap;justify-content:space-between;align-items:center">
-      <div><h2 id="teams" style="font-size:18px">For teams</h2><p class="sub">Create a workspace for your company: invite people, share a dictionary and tone, see usage, and remove access in one click.</p></div>
-      <a class="btn primary" href="/signup?next=/app%23workspace">Set up a workspace</a>
-    </div>
+
+  <section class="final">
+    <div><h2>Stop typing. Start yapping.</h2><p>Free while we're in early access.</p></div>
+    <a class="btn" href="/signup">Create your account</a>
   </section>
 </main>
-<footer>Volopay Voice · Audio is processed to produce text and is not stored.</footer>
+<footer>{{APP}} · Your audio is turned into text and never stored.</footer>
 <script>
 /*LIB*/
 </script>

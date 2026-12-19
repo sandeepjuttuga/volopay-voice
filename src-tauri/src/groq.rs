@@ -76,6 +76,7 @@ pub async fn transcribe(
     auth: &Auth,
     settings: &Settings,
     wav: Vec<u8>,
+    app_label: &str,
 ) -> Result<String> {
     let prompt = settings.whisper_prompt();
     let make_form = || -> Result<Form> {
@@ -94,7 +95,14 @@ pub async fn transcribe(
     };
 
     let res = send_with_retry(
-        || Ok(http.post(auth.url("/audio/transcriptions")).bearer_auth(auth.bearer()).multipart(make_form()?)),
+        || {
+            let mut rb = http.post(auth.url("/audio/transcriptions")).bearer_auth(auth.bearer()).multipart(make_form()?);
+            // Only our own server gets the app name (for your stats), never Groq directly.
+            if matches!(auth, Auth::Team { .. }) && !app_label.is_empty() {
+                rb = rb.header("x-app", app_label);
+            }
+            Ok(rb)
+        },
         "speech service",
     )
     .await?;

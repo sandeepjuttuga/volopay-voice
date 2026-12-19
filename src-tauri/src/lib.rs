@@ -25,7 +25,8 @@ const MIN_SECONDS: f32 = 0.4;
 
 pub struct AppState {
     settings: Mutex<Settings>,
-    hotkey: Arc<Mutex<settings::Hotkey>>,
+    shortcuts: Arc<Mutex<settings::Shortcuts>>,
+    keys: Arc<hotkey::Control>,
     history: Mutex<Vec<HistoryItem>>,
     recorder: Mutex<Option<audio::Recorder>>,
     /// What the hotkey started: a dictation or a voice command, and the app in focus then.
@@ -85,7 +86,8 @@ fn set_pill(app: &AppHandle, pill: Pill) {
                 let _ = w.hide();
             }
             Pill::Listening { .. } => {
-                place_pill(&w);
+                let top = app.state::<AppState>().settings.lock().unwrap().pill_position == settings::PillPosition::Top;
+                place_pill(&w, top);
                 let _ = w.show();
             }
             _ => {}
@@ -93,13 +95,17 @@ fn set_pill(app: &AppHandle, pill: Pill) {
     }
 }
 
-/// Bottom centre of the primary screen, above the taskbar.
-fn place_pill(w: &tauri::WebviewWindow) {
+/// Centre of the primary screen, above the taskbar or just below the top edge.
+fn place_pill(w: &tauri::WebviewWindow, top: bool) {
     if let (Ok(Some(monitor)), Ok(size)) = (w.primary_monitor(), w.outer_size()) {
         let m = monitor.size();
         let scale = monitor.scale_factor();
         let x = (m.width as i32 - size.width as i32) / 2;
-        let y = m.height as i32 - size.height as i32 - (120.0 * scale) as i32;
+        let y = if top {
+            (24.0 * scale) as i32
+        } else {
+            m.height as i32 - size.height as i32 - (120.0 * scale) as i32
+        };
         let _ = w.set_position(PhysicalPosition::new(x, y));
     }
 }
@@ -138,11 +144,35 @@ fn on_hotkey(app: &AppHandle, ev: HotkeyEvent) {
                     set_pill(app, Pill::Listening { command, mode });
                 }
                 Err(e) => {
+                    // The keys are still held; forget them so the next press starts cleanly.
+                    state.keys.engine.lock().unwrap().reset();
                     set_pill(app, Pill::Listening { command, mode: None });
                     set_pill(app, Pill::Problem { message: format!("Microphone: {e}") });
                     hide_pill_later(app.clone(), Duration::from_secs(3));
                 }
             }
+        }
+        HotkeyEvent::MakeCommand => {
+            if state.recorder.lock().unwrap().is_none() {
+                return;
+            }
+            if let Some(sess) = state.session.lock().unwrap().as_mut() {
+                sess.command = true;
+            }
+            set_pill(app, Pill::Listening { command: true, mode: None });
+        }
+        HotkeyEvent::PasteLast => {
+            let last = state.history.lock().unwrap().first().map(|h| h.text.clone());
+            if let Some(text) = last {
+                let method = state.settings.lock().unwrap().paste_method.clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(Duration::from_millis(150));
+                    let _ = paste::insert_text(&text, &method);
+                });
+            }
+        }
+        HotkeyEvent::Captured(combo) => {
+            let _ = app.emit_to("settings", "shortcut-captured", combo);
         }
         HotkeyEvent::Cancel => {
             if let Some(r) = state.recorder.lock().unwrap().take() {
@@ -214,7 +244,7 @@ async fn process(app: &AppHandle, recording: audio::Recording, session: Session)
     };
 
     let wav = audio::to_wav_16k(&recording)?;
-    let raw = groq::transcribe(&state.http, &auth, &settings, wav).await?;
+    let raw = groq::transcribe(&state.http, &auth, &settings, wav, &modes::app_label(&session.focused)).await?;
     if raw.is_empty() {
         return Ok(None);
     }
@@ -325,7 +355,7 @@ fn save_settings(app: AppHandle, state: tauri::State<AppState>, mut settings: Se
         settings.team_user = current.team_user.clone();
     }
     settings::save(&state.config_dir, &settings).map_err(|e| e.to_string())?;
-    *state.hotkey.lock().unwrap() = settings.hotkey.clone();
+    *state.shortcuts.lock().unwrap() = settings.shortcuts.clone();
     let autolaunch = app.autolaunch();
     let _ = if settings.start_at_login { autolaunch.enable() } else { autolaunch.disable() };
     *state.settings.lock().unwrap() = settings;
@@ -419,12 +449,41 @@ fn account_url() -> String {
     format!("{}/app", team::DEFAULT_SERVER)
 }
 
+/// Personal stats from the website (words dictated, streak, apps). Null when signed out.
+#[tauri::command]
+async fn get_stats(state: tauri::State<'_, AppState>) -> Result<Option<serde_json::Value>, String> {
+    let server = state.settings.lock().unwrap().team_server.clone();
+    let (Some(base), Some(token)) = (server, settings::get_team_token()) else { return Ok(None) };
+    let tz = -chrono::Local::now().offset().local_minus_utc() / 60;
+    team::stats(&state.http, &base, &token, tz).await.map(Some).map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 fn open_url(url: String) -> Result<(), String> {
     if !url.starts_with(&format!("{}/", team::DEFAULT_SERVER)) {
         return Err("Not allowed".into());
     }
     open::that_detached(url).map_err(|e| e.to_string())
+}
+
+/// Settings is recording a new shortcut: the next keys pressed are sent back
+/// as a "shortcut-captured" event instead of starting a dictation.
+#[tauri::command]
+fn start_shortcut_capture(state: tauri::State<AppState>) {
+    state.keys.engine.lock().unwrap().reset();
+    state.keys.capturing.store(true, Ordering::SeqCst);
+}
+
+/// The × on the recording bar.
+#[tauri::command]
+fn cancel_dictation(app: AppHandle) {
+    app.state::<AppState>().keys.engine.lock().unwrap().reset();
+    on_hotkey(&app, HotkeyEvent::Cancel);
+}
+
+#[tauri::command]
+fn stop_shortcut_capture(state: tauri::State<AppState>) {
+    state.keys.capturing.store(false, Ordering::SeqCst);
 }
 
 #[tauri::command]
@@ -447,13 +506,15 @@ pub fn run() {
             let config_dir = app.path().app_config_dir()?;
             let data_dir = app.path().app_data_dir()?;
             let settings = settings::load(&config_dir);
-            let hotkey = Arc::new(Mutex::new(settings.hotkey.clone()));
+            let shortcuts = Arc::new(Mutex::new(settings.shortcuts.clone()));
+            let keys = Arc::new(hotkey::Control::new());
             let first_run = settings::auth(&settings).is_none();
 
             app.manage(AppState {
                 history: Mutex::new(history::load(&data_dir)),
                 settings: Mutex::new(settings),
-                hotkey: hotkey.clone(),
+                shortcuts: shortcuts.clone(),
+                keys: keys.clone(),
                 recorder: Mutex::new(None),
                 session: Mutex::new(None),
                 team: Mutex::new(team::TeamConfig::default()),
@@ -464,7 +525,7 @@ pub fn run() {
 
             // Hotkey listener -> controller thread.
             let (tx, rx) = mpsc::channel::<HotkeyEvent>();
-            hotkey::spawn(hotkey, tx);
+            hotkey::spawn(shortcuts, keys, tx);
             let handle = app.handle().clone();
             std::thread::spawn(move || {
                 for ev in rx {
@@ -507,15 +568,20 @@ pub fn run() {
             sign_out,
             refresh_account,
             account_url,
-            open_url
+            open_url,
+            start_shortcut_capture,
+            stop_shortcut_capture,
+            cancel_dictation,
+            get_stats
         ])
         .run(tauri::generate_context!())
-        .expect("error while running Volopay Voice");
+        .expect("error while running Yap");
 }
 
 fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let raw_on = app.state::<AppState>().settings.lock().unwrap().raw_mode;
-    let status = MenuItem::with_id(app, "status", "Volopay Voice · hold Right Ctrl", false, None::<&str>)?;
+    let ptt = app.state::<AppState>().settings.lock().unwrap().shortcuts.push_to_talk.first().map(|c| c.join("+")).unwrap_or_default();
+    let status = MenuItem::with_id(app, "status", format!("Yap · hold {ptt}"), false, None::<&str>)?;
     let raw = CheckMenuItem::with_id(app, "raw", "Raw mode (no cleanup)", true, raw_on, None::<&str>)?;
     let settings = MenuItem::with_id(app, "settings", "Settings…", true, None::<&str>)?;
     let history = MenuItem::with_id(app, "history", "History…", true, None::<&str>)?;
@@ -527,7 +593,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let raw_item = raw.clone();
     TrayIconBuilder::with_id("main")
         .icon(app.default_window_icon().cloned().expect("app icon"))
-        .tooltip("Volopay Voice")
+        .tooltip("Yap")
         .menu(&menu)
         .on_menu_event(move |app, event| match event.id.as_ref() {
             "raw" => {

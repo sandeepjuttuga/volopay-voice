@@ -3,6 +3,8 @@ export interface Env {
   GROQ_API_KEY: string;
   GOOGLE_CLIENT_ID?: string;
   GOOGLE_CLIENT_SECRET?: string;
+  /** Set to "1" to bring back workspaces, team admin and invites. */
+  WORKSPACES?: string;
 }
 
 export type Role = "owner" | "admin" | "member";
@@ -17,7 +19,9 @@ export type Account = {
 
 export const SESSION_COOKIE = "vv_session";
 export const SESSION_DAYS = 30;
-export const DEFAULT_MONTHLY_MINUTES = 120;
+export const DEFAULT_MONTHLY_MINUTES = 120; // only used by the (hidden) workspace settings
+/** Fair-use ceiling per person per month, to stop abuse. Not shown in the product. */
+export const FAIR_USE_MINUTES = 3000;
 
 export function json(data: unknown, status = 200, headers: Record<string, string> = {}): Response {
   return new Response(JSON.stringify(data), {

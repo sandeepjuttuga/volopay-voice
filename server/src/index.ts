@@ -1,5 +1,5 @@
 /**
- * Volopay Voice server (Cloudflare Worker + D1).
+ * Yap server (Cloudflare Worker + D1).
  *
  * Public pages:   /  /signup  /login  /auth/google  /download
  * Signed-in web:  /app (your account)  /admin (your workspace, admins only)
@@ -56,9 +56,9 @@ export default {
           return redirect(`/${mode}?next=${encodeURIComponent(path)}`);
         }
         if (path === "/app") return page("app", env);
-        if (path === "/admin") return me.role === "owner" || me.role === "admin" ? page("admin", env) : redirect("/app");
+        if (path === "/admin") return env.WORKSPACES && (me.role === "owner" || me.role === "admin") ? page("admin", env) : redirect("/app");
         if (path.startsWith("/connect/")) return page("connect", env);
-        if (path.startsWith("/invite/")) return page("invite", env);
+        if (path.startsWith("/invite/")) return env.WORKSPACES ? page("invite", env) : redirect("/app");
       }
       return new Response("Not found", { status: 404 });
     } catch (e) {

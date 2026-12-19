@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Volopay Voice",
-  "version": "0.3.3",
+  "productName": "Yap",
+  "version": "0.4.0",
   "identifier": "co.volopay.voice",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -13,22 +13,22 @@
     "windows": [
       {
         "label": "settings",
-        "title": "Volopay Voice \u00b7 Settings",
+        "title": "Yap",
         "url": "index.html#settings",
-        "width": 920,
-        "height": 600,
-        "minWidth": 760,
-        "minHeight": 520,
+        "width": 1040,
+        "height": 700,
+        "minWidth": 860,
+        "minHeight": 580,
         "visible": false,
         "center": true,
         "create": false
       },
       {
         "label": "pill",
-        "title": "Volopay Voice",
+        "title": "Yap",
         "url": "index.html#pill",
-        "width": 320,
-        "height": 64,
+        "width": 360,
+        "height": 66,
         "decorations": false,
         "transparent": true,
         "alwaysOnTop": true,
@@ -64,6 +64,9 @@
       "webviewInstallMode": {
         "type": "embedBootstrapper",
         "silent": true
+      },
+      "nsis": {
+        "installerHooks": "./windows/hooks.nsh"
       }
     }
   }

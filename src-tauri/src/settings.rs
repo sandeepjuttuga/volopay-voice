@@ -32,6 +32,60 @@ pub enum Hotkey {
     F9,
 }
 
+/// One shortcut: the keys held together, e.g. ["Ctrl", "Win"] or ["Mouse4"].
+/// Names: Ctrl, Alt, Shift, Win (either side), RightCtrl, RightAlt, LeftCtrl, LeftAlt,
+/// Space, Esc, Tab, Enter, A-Z, 0-9, F1-F24, Mouse4, Mouse5, MiddleClick.
+pub type Combo = Vec<String>;
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct Shortcuts {
+    /// Hold to talk, let go to type.
+    pub push_to_talk: Vec<Combo>,
+    /// Press once to start, again to stop.
+    pub hands_free: Vec<Combo>,
+    /// Double-tap a push-to-talk shortcut to go hands-free.
+    pub double_tap_hands_free: bool,
+    /// Hold with text selected and say what to change.
+    pub edit_by_voice: Vec<Combo>,
+    /// Type the last dictation again.
+    pub paste_last: Vec<Combo>,
+    /// Throw away the current recording.
+    pub cancel: Vec<Combo>,
+}
+
+fn combo(keys: &[&str]) -> Combo {
+    keys.iter().map(|k| k.to_string()).collect()
+}
+
+impl Default for Shortcuts {
+    fn default() -> Self {
+        Self {
+            push_to_talk: vec![combo(&["Ctrl", "Win"])],
+            hands_free: vec![combo(&["Ctrl", "Win", "Space"])],
+            double_tap_hands_free: true,
+            edit_by_voice: vec![combo(&["Shift", "Ctrl", "Win"])],
+            paste_last: vec![combo(&["Alt", "Shift", "V"])],
+            cancel: vec![combo(&["Esc"])],
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Theme {
+    System,
+    Light,
+    Dark,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum PillPosition {
+    Bottom,
+    Top,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, Default)]
 pub struct DictEntry {
     /// How the word must be written, e.g. "Oxso".
@@ -52,7 +106,16 @@ pub struct Snippet {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
-    pub hotkey: Hotkey,
+    /// Old single dictation key (0.3 and earlier); kept so upgrades keep working.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hotkey: Option<Hotkey>,
+    pub shortcuts: Shortcuts,
+    pub theme: Theme,
+    /// Accent colour as #rrggbb.
+    pub accent: String,
+    pub pill_position: PillPosition,
+    /// Show the small handle when Yap is idle.
+    pub pill_idle_visible: bool,
     pub cleanup: Cleanup,
     pub raw_mode: bool,
     pub paste_method: PasteMethod,
@@ -77,7 +140,12 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
-            hotkey: Hotkey::RightCtrl,
+            hotkey: None,
+            shortcuts: Shortcuts::default(),
+            theme: Theme::System,
+            accent: "#6a4ce2".into(),
+            pill_position: PillPosition::Bottom,
+            pill_idle_visible: false,
             cleanup: Cleanup::Standard,
             raw_mode: false,
             paste_method: PasteMethod::Paste,
@@ -105,10 +173,24 @@ pub fn settings_path(config_dir: &Path) -> PathBuf {
 }
 
 pub fn load(config_dir: &Path) -> Settings {
-    std::fs::read_to_string(settings_path(config_dir))
-        .ok()
-        .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or_default()
+    let Some(text) = std::fs::read_to_string(settings_path(config_dir)).ok() else {
+        return Settings::default();
+    };
+    let mut s: Settings = serde_json::from_str(&text).unwrap_or_default();
+    // Upgrading from 0.3: keep the old key working next to the new default.
+    if let Some(old) = s.hotkey.take() {
+        let had_shortcuts = serde_json::from_str::<serde_json::Value>(&text).map(|v| v.get("shortcuts").is_some()).unwrap_or(false);
+        if !had_shortcuts {
+            let key = match old {
+                Hotkey::RightCtrl => "RightCtrl",
+                Hotkey::RightAlt => "RightAlt",
+                Hotkey::F9 => "F9",
+            };
+            s.shortcuts.push_to_talk.push(combo(&[key]));
+            s.shortcuts.edit_by_voice.push(combo(&["Shift", key]));
+        }
+    }
+    s
 }
 
 pub fn save(config_dir: &Path, settings: &Settings) -> Result<()> {

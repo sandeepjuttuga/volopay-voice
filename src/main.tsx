@@ -17,7 +17,7 @@ class Boundary extends React.Component<{ children: React.ReactNode }, { error: s
     if (this.state.error) {
       return isPill ? null : (
         <div style={{ font: "14px system-ui, sans-serif", padding: 24, color: "#333" }}>
-          <p style={{ fontWeight: 600 }}>Volopay Voice hit a problem showing this window.</p>
+          <p style={{ fontWeight: 600 }}>Yap hit a problem showing this window.</p>
           <p>Close it from the tray icon and open it again. If it keeps happening, send this to support:</p>
           <pre style={{ whiteSpace: "pre-wrap", color: "#b00" }}>{this.state.error}</pre>
         </div>

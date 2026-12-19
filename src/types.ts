@@ -92,7 +92,7 @@ export interface HistoryItem {
 export type PillState =
   | { state: "listening"; command: boolean; mode: string | null }
   | { state: "processing" }
-  | { state: "done"; words: number; ms: number }
+  | { state: "done"; words: number; ms: number; preview: string }
   | { state: "problem"; message: string }
   | { state: "hidden" };
 

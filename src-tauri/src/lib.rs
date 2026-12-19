@@ -73,38 +73,40 @@ impl AppState {
 enum Pill {
     Listening { command: bool, mode: Option<String> },
     Processing,
-    Done { words: usize, ms: u64 },
+    Done { words: usize, ms: u64, preview: String },
     Problem { message: String },
     Hidden,
 }
 
 fn set_pill(app: &AppHandle, pill: Pill) {
     let _ = app.emit_to("pill", "pill-state", pill.clone());
-    if let Some(w) = app.get_webview_window("pill") {
-        match pill {
-            Pill::Hidden => {
-                let _ = w.hide();
-            }
-            Pill::Listening { .. } => {
-                let top = app.state::<AppState>().settings.lock().unwrap().pill_position == settings::PillPosition::Top;
-                place_pill(&w, top);
-                let _ = w.show();
-            }
-            _ => {}
+    let Some(w) = app.get_webview_window("pill") else { return };
+    // The window is sized to the card for each state, so no invisible area blocks clicks.
+    let height = match &pill {
+        Pill::Hidden => {
+            let _ = w.hide();
+            return;
         }
-    }
+        Pill::Listening { .. } | Pill::Processing => 96.0,
+        Pill::Done { .. } | Pill::Problem { .. } => 136.0,
+    };
+    let _ = w.set_size(tauri::LogicalSize::new(392.0, height));
+    let top = app.state::<AppState>().settings.lock().unwrap().pill_position == settings::PillPosition::Top;
+    place_pill(&w, top, 392.0, height);
+    let _ = w.show();
 }
 
 /// Centre of the primary screen, above the taskbar or just below the top edge.
-fn place_pill(w: &tauri::WebviewWindow, top: bool) {
-    if let (Ok(Some(monitor)), Ok(size)) = (w.primary_monitor(), w.outer_size()) {
+fn place_pill(w: &tauri::WebviewWindow, top: bool, width: f64, height: f64) {
+    if let Ok(Some(monitor)) = w.primary_monitor() {
         let m = monitor.size();
         let scale = monitor.scale_factor();
-        let x = (m.width as i32 - size.width as i32) / 2;
+        let (pw, ph) = ((width * scale) as i32, (height * scale) as i32);
+        let x = (m.width as i32 - pw) / 2;
         let y = if top {
-            (24.0 * scale) as i32
+            (16.0 * scale) as i32
         } else {
-            m.height as i32 - size.height as i32 - (120.0 * scale) as i32
+            m.height as i32 - ph - (72.0 * scale) as i32
         };
         let _ = w.set_position(PhysicalPosition::new(x, y));
     }
@@ -148,7 +150,7 @@ fn on_hotkey(app: &AppHandle, ev: HotkeyEvent) {
                     state.keys.engine.lock().unwrap().reset();
                     set_pill(app, Pill::Listening { command, mode: None });
                     set_pill(app, Pill::Problem { message: format!("Microphone: {e}") });
-                    hide_pill_later(app.clone(), Duration::from_secs(3));
+                    hide_pill_later(app.clone(), Duration::from_secs(6));
                 }
             }
         }
@@ -198,13 +200,17 @@ fn on_hotkey(app: &AppHandle, ev: HotkeyEvent) {
                 match process(&app, recording, session).await {
                     Ok(Some(text)) => {
                         let ms = started.elapsed().as_millis() as u64;
-                        set_pill(&app, Pill::Done { words: text.split_whitespace().count(), ms });
-                        hide_pill_later(app.clone(), Duration::from_millis(1200));
+                        let mut preview: String = text.chars().take(140).collect();
+                        if text.chars().count() > 140 {
+                            preview.push('…');
+                        }
+                        set_pill(&app, Pill::Done { words: text.split_whitespace().count(), ms, preview });
+                        hide_pill_later(app.clone(), Duration::from_millis(3500));
                     }
                     Ok(None) => set_pill(&app, Pill::Hidden),
                     Err(e) => {
                         set_pill(&app, Pill::Problem { message: e.to_string() });
-                        hide_pill_later(app.clone(), Duration::from_secs(4));
+                        hide_pill_later(app.clone(), Duration::from_secs(6));
                     }
                 }
             });
@@ -481,6 +487,12 @@ fn cancel_dictation(app: AppHandle) {
     on_hotkey(&app, HotkeyEvent::Cancel);
 }
 
+/// "Open Yap" on the recording card.
+#[tauri::command]
+fn open_yap(app: AppHandle) {
+    show_settings(&app);
+}
+
 #[tauri::command]
 fn stop_shortcut_capture(state: tauri::State<AppState>) {
     state.keys.capturing.store(false, Ordering::SeqCst);
@@ -572,6 +584,7 @@ pub fn run() {
             start_shortcut_capture,
             stop_shortcut_capture,
             cancel_dictation,
+            open_yap,
             get_stats
         ])
         .run(tauri::generate_context!())

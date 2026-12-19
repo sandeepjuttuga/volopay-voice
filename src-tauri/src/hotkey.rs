@@ -230,6 +230,7 @@ impl Engine {
     }
 }
 
+#[cfg_attr(windows, allow(dead_code))]
 /// What a physical key counts as. Empty means "ignore".
 fn key_names(k: &rdev::Key) -> (String, Vec<&'static str>) {
     use rdev::Key::*;
@@ -277,6 +278,7 @@ fn key_names(k: &rdev::Key) -> (String, Vec<&'static str>) {
     (id, names)
 }
 
+#[cfg_attr(windows, allow(dead_code))]
 fn button_names(b: &rdev::Button) -> (String, Vec<&'static str>) {
     let names = match b {
         rdev::Button::Middle => vec!["MiddleClick"],
@@ -305,11 +307,8 @@ fn capture_combo(keys: &[Vec<&'static str>]) -> Combo {
 /// Windows opens the Start menu when Win goes up with nothing else pressed in between.
 /// Sending an unassigned key while Win is down stops that (the same trick AutoHotkey uses).
 fn mask_win_key() {
-    #[cfg(target_os = "windows")]
-    std::thread::spawn(|| {
-        let _ = rdev::simulate(&rdev::EventType::KeyPress(rdev::Key::Unknown(0xE8)));
-        let _ = rdev::simulate(&rdev::EventType::KeyRelease(rdev::Key::Unknown(0xE8)));
-    });
+    #[cfg(windows)]
+    std::thread::spawn(crate::winhook::tap_unassigned_key);
 }
 
 pub struct Control {
@@ -331,22 +330,12 @@ impl Control {
 /// apply at once. While `capturing` is set, key presses are recorded as a new shortcut instead.
 pub fn spawn(shortcuts: Arc<Mutex<Shortcuts>>, control: Arc<Control>, tx: Sender<HotkeyEvent>) {
     std::thread::spawn(move || {
-        let mut capture_held: HashMap<String, Vec<&'static str>> = HashMap::new();
-        let mut capture_all: Vec<(String, Vec<&'static str>)> = Vec::new();
         let control_err = control.clone();
         let tx_err = tx.clone();
-        let result = rdev::listen(move |event| {
-            let (down, id, names) = match &event.event_type {
-                rdev::EventType::KeyPress(k) => { let (i, n) = key_names(k); (true, i, n) }
-                rdev::EventType::KeyRelease(k) => { let (i, n) = key_names(k); (false, i, n) }
-                rdev::EventType::ButtonPress(b) => { let (i, n) = button_names(b); (true, i, n) }
-                rdev::EventType::ButtonRelease(b) => { let (i, n) = button_names(b); (false, i, n) }
-                _ => return,
-            };
-            if names.is_empty() {
-                return;
-            }
-
+        let capture: Mutex<(HashMap<String, Vec<&'static str>>, Vec<(String, Vec<&'static str>)>)> = Mutex::new((HashMap::new(), Vec::new()));
+        let handle = move |down: bool, id: String, names: Vec<&'static str>| {
+            let mut cap = capture.lock().unwrap();
+            let (capture_held, capture_all) = &mut *cap;
             if control.capturing.load(Ordering::SeqCst) {
                 if down {
                     if names == ["Esc"] && capture_all.is_empty() {
@@ -392,9 +381,26 @@ pub fn spawn(shortcuts: Arc<Mutex<Shortcuts>>, control: Arc<Control>, tx: Sender
             for ev in events {
                 let _ = tx.send(ev);
             }
-        });
-        if let Err(e) = result {
-            let msg = format!("{e:?}");
+        };
+
+        #[cfg(windows)]
+        let result = crate::winhook::listen(Box::new(handle));
+        #[cfg(not(windows))]
+        let result = rdev::listen(move |event| {
+            let (down, id, names) = match &event.event_type {
+                rdev::EventType::KeyPress(k) => { let (i, n) = key_names(k); (true, i, n) }
+                rdev::EventType::KeyRelease(k) => { let (i, n) = key_names(k); (false, i, n) }
+                rdev::EventType::ButtonPress(b) => { let (i, n) = button_names(b); (true, i, n) }
+                rdev::EventType::ButtonRelease(b) => { let (i, n) = button_names(b); (false, i, n) }
+                _ => return,
+            };
+            if !names.is_empty() {
+                handle(down, id, names);
+            }
+        })
+        .map_err(|e| format!("{e:?}"));
+
+        if let Err(msg) = result {
             *control_err.error.lock().unwrap() = Some(msg.clone());
             let _ = tx_err.send(HotkeyEvent::ListenerFailed(msg));
         }

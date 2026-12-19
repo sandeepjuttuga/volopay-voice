@@ -1,6 +1,6 @@
 [package]
 name = "volopay-voice"
-version = "0.4.2"
+version = "0.4.3"
 description = "Hold a hotkey, speak, and clean text lands at your cursor."
 edition = "2021"
 
@@ -36,3 +36,6 @@ lto = true
 opt-level = "s"
 panic = "abort"
 strip = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_System_LibraryLoader", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }

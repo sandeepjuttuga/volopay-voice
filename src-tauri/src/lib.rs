@@ -7,6 +7,8 @@ mod paste;
 mod settings;
 mod team;
 mod update;
+#[cfg(windows)]
+mod winhook;
 
 use history::HistoryItem;
 use hotkey::HotkeyEvent;

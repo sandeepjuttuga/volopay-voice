@@ -1,4 +1,8 @@
 {
+  "0.4.3": [
+    "Fix: shortcuts not working on some PCs. Yap now listens to the keyboard directly through Windows instead of a third-party library",
+    "Yap ignores keys it types itself, so pasting never confuses your shortcut"
+  ],
   "0.4.2": [
     "New default: hold Ctrl + Shift to talk (Ctrl + Shift + Space for hands-free, Ctrl + Alt to edit by voice)",
     "Quick picks for your talk key: Right Ctrl, Ctrl + Win, F8, a mouse button and more",

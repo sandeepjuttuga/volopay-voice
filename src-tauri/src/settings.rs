@@ -82,7 +82,7 @@ impl Default for Shortcuts {
             edit_by_voice: vec![combo(&["Ctrl", "Alt"])],
             paste_last: vec![combo(&["Alt", "Shift", "V"])],
             cancel: vec![combo(&["Esc"])],
-            note_taking: vec![combo(&["F9"])],
+            note_taking: vec![],
         }
     }
 }
@@ -197,6 +197,8 @@ pub fn load(config_dir: &Path) -> Settings {
     if s.shortcuts == Shortcuts::old_defaults() {
         s.shortcuts = Shortcuts::default();
     }
+    // Notetaker hidden for now — clear any saved shortcut so it doesn't fire.
+    s.shortcuts.note_taking.clear();
     // Upgrading from 0.3: keep the old key working next to the new default.
     if let Some(old) = s.hotkey.take() {
         let had_shortcuts = serde_json::from_str::<serde_json::Value>(&text).map(|v| v.get("shortcuts").is_some()).unwrap_or(false);

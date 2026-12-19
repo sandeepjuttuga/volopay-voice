@@ -7,7 +7,6 @@ export const ACTIONS: { id: ShortcutAction; label: string; hint: string; max: nu
   { id: "edit_by_voice", label: "Edit by voice", hint: "Select text, hold, and say what to change.", max: 3 },
   { id: "paste_last", label: "Paste last dictation", hint: "Types your last dictation again.", max: 2 },
   { id: "cancel", label: "Cancel", hint: "Throws away the recording in progress.", max: 2 },
-  { id: "note_taking", label: "Note-taking", hint: "Start or stop a note-taking session.", max: 2 },
 ];
 
 export const DEFAULT_SHORTCUTS: Shortcuts = {
@@ -17,7 +16,7 @@ export const DEFAULT_SHORTCUTS: Shortcuts = {
   edit_by_voice: [["Ctrl", "Alt"]],
   paste_last: [["Alt", "Shift", "V"]],
   cancel: [["Esc"]],
-  note_taking: [["F9"]],
+  note_taking: [],
 };
 
 /** What Windows or most apps already do with a combo. */

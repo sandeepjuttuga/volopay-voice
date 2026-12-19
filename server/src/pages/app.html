@@ -48,7 +48,6 @@ kbd{font:600 12px Inter,system-ui;background:var(--surface-solid);border:1px sol
     <button class="nav" data-tab="snippets" data-icon="zap">Snippets</button>
     <button class="nav" data-tab="style" data-icon="type">Style by app</button>
     <button class="nav" data-tab="history" data-icon="clock">History</button>
-    <button class="nav" data-tab="notes" data-icon="mic">Notes</button>
     <button class="nav" data-tab="account" data-icon="settings">Settings</button>
     <div class="foot">
       <button class="me-card" type="button" id="meCard" aria-label="Open settings">
@@ -157,26 +156,6 @@ kbd{font:600 12px Inter,system-ui;background:var(--surface-solid);border:1px sol
       </div>
     </section>
 
-    <section class="page" data-page="notes" hidden>
-      <div><h1>Notes</h1><p class="sub">Record meetings and conversations, and get AI summaries with key points, decisions and action items. Press <kbd>F9</kbd> to start and stop.</p></div>
-      <div class="card">
-        <div style="display:flex;align-items:center;gap:14px">
-          <span class="avatar" style="width:44px;height:44px;font-size:18px;border-radius:12px">🎙️</span>
-          <div>
-            <div style="font-weight:650;font-size:15px">Your notes stay on your computer</div>
-            <div class="muted" style="margin-top:4px;line-height:1.5">Full transcripts and AI summaries are stored locally in your {{APP}} app. Open the Notes page in the app to read, search and copy them. {{APP}} also detects Zoom, Teams, Meet and Discord meetings and offers to record them automatically.</div>
-          </div>
-        </div>
-      </div>
-      <div class="card">
-        <h2>How it works</h2>
-        <ol class="steps">
-          <li><span class="n">1</span><div><b>Start recording</b><span class="d">Press <kbd>F9</kbd>, or click Start in the Notes page. {{APP}} records your microphone and system audio (speaker output) so both sides of a call are captured.</span></div></li>
-          <li><span class="n">2</span><div><b>Speak naturally</b><span class="d">Audio is transcribed every 30 seconds using Groq. You can dictate in other apps while recording.</span></div></li>
-          <li><span class="n">3</span><div><b>Stop and get a summary</b><span class="d">Press the shortcut again. {{APP}} generates a summary with key points, decisions and action items.</span></div></li>
-        </ol>
-      </div>
-    </section>
 
     <section class="page" data-page="account" hidden>
       <div><h1>Settings</h1><p class="sub">Your profile, how this website looks, and your computers.</p></div>
@@ -211,7 +190,7 @@ kbd{font:600 12px Inter,system-ui;background:var(--surface-solid);border:1px sol
 <script>
 /*LIB*/
 (function () {
-  var TABS = ["home", "shortcuts", "dictionary", "snippets", "style", "history", "notes", "account"];
+  var TABS = ["home", "shortcuts", "dictionary", "snippets", "style", "history", "account"];
   function show(tab) {
     document.querySelectorAll(".side [data-tab]").forEach(function (b) { b.classList.toggle("active", b.getAttribute("data-tab") === tab); });
     document.querySelectorAll("[data-page]").forEach(function (p) { p.hidden = p.getAttribute("data-page") !== tab; });
@@ -223,7 +202,7 @@ kbd{font:600 12px Inter,system-ui;background:var(--surface-solid);border:1px sol
     history.replaceState(null, "", "#" + tab);
   }
   var DEFAULT_PREFS = {
-    shortcuts: { push_to_talk: [["Ctrl", "Shift"]], hands_free: [["Ctrl", "Shift", "Space"]], double_tap_hands_free: true, edit_by_voice: [["Ctrl", "Alt"]], paste_last: [["Alt", "Shift", "V"]], cancel: [["Esc"]], note_taking: [["F9"]] },
+    shortcuts: { push_to_talk: [["Ctrl", "Shift"]], hands_free: [["Ctrl", "Shift", "Space"]], double_tap_hands_free: true, edit_by_voice: [["Ctrl", "Alt"]], paste_last: [["Alt", "Shift", "V"]], cancel: [["Esc"]], note_taking: [] },
     modes: [], modes_enabled: true,
   };
   var ACTIONS = [
@@ -232,7 +211,6 @@ kbd{font:600 12px Inter,system-ui;background:var(--surface-solid);border:1px sol
     ["edit_by_voice", "Edit by voice", "Select text, hold, and say what to change."],
     ["paste_last", "Paste last dictation", "Types your last dictation again."],
     ["cancel", "Cancel", "Throws away the recording in progress."],
-    ["note_taking", "Note-taking", "Start or stop a note-taking session."],
   ];
   var KEY_LABEL = { RightCtrl: "Right Ctrl", LeftCtrl: "Left Ctrl", RightAlt: "Right Alt", LeftAlt: "Left Alt", Mouse4: "Mouse 4", Mouse5: "Mouse 5", MiddleClick: "Middle click" };
   function keysEl(combo) { return el("span", { class: "keys" }, combo.map(function (k) { return el("kbd", { text: KEY_LABEL[k] || k }); })); }

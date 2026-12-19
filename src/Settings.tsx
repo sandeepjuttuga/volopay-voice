@@ -3,7 +3,6 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { Icon, Logo } from "./icons";
 import ShortcutsPage, { Keys, Toggle } from "./Shortcuts";
-import Notes from "./Notes";
 import { comboLabel, type AppMode, type DictEntry, type HistoryItem, type Settings, type Stats, type TeamStatus, type Theme, type UpdateInfo } from "./types";
 
 type Tab = "home" | "shortcuts" | "dictionary" | "snippets" | "style" | "history" | "notes" | "settings" | "account";
@@ -14,7 +13,6 @@ const MAIN: { id: Tab; label: string; icon: string }[] = [
   { id: "snippets", label: "Snippets", icon: "zap" },
   { id: "style", label: "Style by app", icon: "type" },
   { id: "history", label: "History", icon: "history" },
-  { id: "notes", label: "Notes", icon: "mic" },
 ];
 
 const ACCENTS = [
@@ -146,7 +144,6 @@ export default function SettingsApp() {
         {tab === "snippets" && <Snippets settings={settings} save={save} team={team} />}
         {tab === "style" && <Modes settings={settings} save={save} team={team} />}
         {tab === "history" && <History />}
-        {tab === "notes" && <Notes />}
         {tab === "settings" && <General settings={settings} save={save} update={update} setUpdate={setUpdate} />}
         {tab === "account" && <Account settings={settings} save={save} hasKey={hasKey} team={team} onSaved={reload} />}
       </main>

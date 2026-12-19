@@ -890,7 +890,8 @@ pub fn run() {
 
             build_tray(app.handle())?;
             spawn_team_sync(app.handle().clone());
-            spawn_meeting_detector(app.handle().clone());
+            // Notetaker hidden for now; meeting detector disabled.
+            // spawn_meeting_detector(app.handle().clone());
             spawn_update_check(app.handle().clone());
 
             if first_run {

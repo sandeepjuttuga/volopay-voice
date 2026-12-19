@@ -1,4 +1,7 @@
 {
+  "0.5.2": [
+    "Notetaker hidden from UI while it's being refined — focus on core dictation for now"
+  ],
   "0.5.1": [
     "System audio capture: notetaker now records both your mic and desktop audio (speaker output) so both sides of a call are transcribed",
     "Default note-taking shortcut changed to F9 (press to start, press again to stop)",

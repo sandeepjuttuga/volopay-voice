@@ -196,10 +196,11 @@ async fn spawn_note_chunker(
 
 async fn transcribe_chunk(app: &AppHandle, chunks: &Arc<Mutex<Vec<String>>>) {
     let state = app.state::<AppState>();
-    let recorder_guard = state.note_recorder.lock().unwrap();
-    let Some(ref recorder) = *recorder_guard else { return };
-    let (samples, sample_rate) = recorder.drain_samples();
-    drop(recorder_guard);
+    let (samples, sample_rate) = {
+        let guard = state.note_recorder.lock().unwrap();
+        let Some(ref recorder) = *guard else { return };
+        recorder.drain_samples()
+    };
     if samples.is_empty() {
         return;
     }

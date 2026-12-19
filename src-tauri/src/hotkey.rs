@@ -32,8 +32,6 @@ pub enum HotkeyEvent {
     Captured(Option<Combo>),
     /// For the key tester: the keys held now, and what Yap did, if anything.
     Seen(Vec<String>, Option<String>),
-    /// Toggle note-taking on / off.
-    NoteToggle,
     /// The keyboard listener couldn't start.
     ListenerFailed(String),
 }
@@ -95,7 +93,6 @@ impl Engine {
             (Action::EditByVoice, &sc.edit_by_voice),
             (Action::PasteLast, &sc.paste_last),
             (Action::Cancel, &sc.cancel),
-            (Action::NoteTaking, &sc.note_taking),
             (Action::NoteTaking, &sc.note_taking),
         ] {
             for c in list {

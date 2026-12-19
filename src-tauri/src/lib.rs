@@ -44,6 +44,7 @@ pub struct AppState {
     note_recorder: Mutex<Option<audio::Recorder>>,
     note_session: Mutex<Option<NoteSessionActive>>,
     note_stop_tx: Mutex<Option<tokio::sync::oneshot::Sender<()>>>,
+    meeting_detected: Mutex<bool>,
 }
 
 #[derive(Clone, Debug)]
@@ -499,6 +500,39 @@ fn spawn_team_sync(app: AppHandle) {
     });
 }
 
+const MEETING_APPS: &[&str] = &["zoom", "teams", "meet.google", "discord", "webex", "skype"];
+
+fn is_meeting_app(focused: &modes::FocusedApp) -> bool {
+    let app = focused.app.to_lowercase();
+    let title = focused.title.to_lowercase();
+    MEETING_APPS.iter().any(|k| app.contains(k) || title.contains(k))
+}
+
+fn spawn_meeting_detector(app: AppHandle) {
+    tauri::async_runtime::spawn(async move {
+        loop {
+            tokio::time::sleep(Duration::from_secs(5)).await;
+            let focused = modes::focused_app();
+            let in_meeting = is_meeting_app(&focused);
+            let state = app.state::<AppState>();
+            let was_detected = *state.meeting_detected.lock().unwrap();
+            let is_noting = state.note_session.lock().unwrap().is_some();
+
+            if in_meeting && !was_detected && !is_noting {
+                *state.meeting_detected.lock().unwrap() = true;
+                let label = modes::app_label(&focused);
+                let _ = app.emit("meeting-detected", label);
+            } else if !in_meeting && was_detected {
+                *state.meeting_detected.lock().unwrap() = false;
+                if is_noting {
+                    stop_note_session(app.clone());
+                    let _ = app.emit("meeting-ended", ());
+                }
+            }
+        }
+    });
+}
+
 fn prefs_json(s: &Settings) -> serde_json::Value {
     serde_json::json!({
         "shortcuts": s.shortcuts,
@@ -797,6 +831,11 @@ fn is_noting(state: tauri::State<AppState>) -> bool {
     state.note_session.lock().unwrap().is_some()
 }
 
+#[tauri::command]
+fn dismiss_meeting(state: tauri::State<AppState>) {
+    *state.meeting_detected.lock().unwrap() = false;
+}
+
 
 pub fn run() {
     tauri::Builder::default()
@@ -821,6 +860,7 @@ pub fn run() {
                 note_session: Mutex::new(None),
                 note_recorder: Mutex::new(None),
                 note_stop_tx: Mutex::new(None),
+                meeting_detected: Mutex::new(false),
                 team: Mutex::new(team::TeamConfig::default()),
                 http: groq::client(),
                 config_dir,
@@ -845,6 +885,7 @@ pub fn run() {
 
             build_tray(app.handle())?;
             spawn_team_sync(app.handle().clone());
+            spawn_meeting_detector(app.handle().clone());
             spawn_update_check(app.handle().clone());
 
             if first_run {
@@ -886,7 +927,8 @@ pub fn run() {
             delete_note,
             start_note_cmd,
             stop_note_cmd,
-            is_noting
+            is_noting,
+            dismiss_meeting
         ])
         .run(tauri::generate_context!())
         .expect("error while running Yap");

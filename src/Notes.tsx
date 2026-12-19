@@ -15,6 +15,7 @@ export default function Notes() {
   const [noting, setNoting] = useState(false);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [q, setQ] = useState("");
+  const [meetingApp, setMeetingApp] = useState<string | null>(null);
 
   const load = () => {
     invoke<NoteItem[]>("get_notes").then(setItems);
@@ -25,9 +26,13 @@ export default function Notes() {
     load();
     const off1 = listen("notes-changed", load);
     const off2 = listen<boolean>("note-state", (e) => setNoting(e.payload));
+    const off3 = listen<string>("meeting-detected", (e) => setMeetingApp(e.payload));
+    const off4 = listen("meeting-ended", () => setMeetingApp(null));
     return () => {
       off1.then((f) => f());
       off2.then((f) => f());
+      off3.then((f) => f());
+      off4.then((f) => f());
     };
   }, []);
 
@@ -67,6 +72,19 @@ export default function Notes() {
           {noting ? "Stop recording" : "Start recording"}
         </button>
       </div>
+
+      {meetingApp && !noting && (
+        <div className="meeting-prompt">
+          <Icon name="zap" size={16} />
+          <span>{meetingApp} meeting detected. Start recording?</span>
+          <button className="btn primary small" onClick={() => { invoke("start_note_cmd"); setMeetingApp(null); }}>
+            Record
+          </button>
+          <button className="btn small" onClick={() => { invoke("dismiss_meeting"); setMeetingApp(null); }}>
+            Dismiss
+          </button>
+        </div>
+      )}
 
       {noting && (
         <div className="note-recording-banner">

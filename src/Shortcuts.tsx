@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { Icon } from "./icons";
-import { ACTIONS, DEFAULT_SHORTCUTS, checkCombo, savedWarnings, sameCombo, type Check } from "./shortcuts";
+import { ACTIONS, DEFAULT_SHORTCUTS, checkCombo, savedWarnings, sameCombo, type Check } from "./shortcutRules";
 import { keyLabel, type Combo, type Settings, type ShortcutAction, type Shortcuts } from "./types";
 
 type Recording = { action: ShortcutAction; replacing?: Combo };

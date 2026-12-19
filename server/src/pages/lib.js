@@ -67,6 +67,6 @@ function applyTheme(t) { if (t === "light" || t === "dark") document.documentEle
 applyTheme(localStorage.getItem("yap-theme"));
 function isDark() { var t = document.documentElement.getAttribute("data-theme"); return t ? t === "dark" : matchMedia("(prefers-color-scheme: dark)").matches; }
 function toggleTheme() { var next = isDark() ? "light" : "dark"; localStorage.setItem("yap-theme", next); applyTheme(next); paintThemeButtons(); }
-function paintThemeButtons() { document.querySelectorAll(".theme-toggle").forEach(function (b) { b.innerHTML = icon(isDark() ? "sun" : "moon"); b.setAttribute("aria-label", isDark() ? "Switch to light mode" : "Switch to dark mode"); }); }
+function paintThemeButtons() { document.querySelectorAll(".theme-toggle").forEach(function (b) { b.innerHTML = icon(isDark() ? "sun" : "moon") + (b.classList.contains("labelled") ? "<span>" + (isDark() ? "Light mode" : "Dark mode") + "</span>" : ""); b.setAttribute("aria-label", isDark() ? "Switch to light mode" : "Switch to dark mode"); }); }
 document.querySelectorAll(".theme-toggle").forEach(function (b) { b.addEventListener("click", toggleTheme); });
 paintThemeButtons();

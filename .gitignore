@@ -10,3 +10,4 @@ server/node_modules/
 server/.dev.vars
 server/.wrangler/
 server/public/download/
+server/public/latest.json

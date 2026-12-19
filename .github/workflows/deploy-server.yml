@@ -75,6 +75,12 @@ jobs:
           # Yap-* are the current names; the old VolopayVoice-* links keep working.
           [ -n "$exe" ] && cp "$exe" public/download/Yap-Setup.exe && cp "$exe" public/download/VolopayVoice-Setup.exe
           [ -n "$msi" ] && cp "$msi" public/download/Yap.msi && cp "$msi" public/download/VolopayVoice.msi
+          # Tell the app which version is on the website, and what's new in it.
+          sha=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id" -q .head_sha)
+          ver=$(gh api "repos/$GITHUB_REPOSITORY/contents/src-tauri/tauri.conf.json?ref=$sha" -H "Accept: application/vnd.github.raw" | jq -r .version)
+          notes=$(gh api "repos/$GITHUB_REPOSITORY/contents/release-notes.json?ref=$sha" -H "Accept: application/vnd.github.raw" 2>/dev/null || echo '{}')
+          jq -n --arg v "$ver" --argjson n "$notes" '{version: $v, url: "/download/Yap-Setup.exe", notes: ($n[$v] // []), all_notes: $n}' > public/latest.json
+          cat public/latest.json
           ls -la public/download
 
       - name: Create the database if needed

@@ -111,3 +111,11 @@ const KEY_LABELS: Record<string, string> = {
 };
 export const keyLabel = (k: string) => KEY_LABELS[k] ?? k;
 export const comboLabel = (c: Combo) => c.map(keyLabel).join(" + ");
+
+export interface UpdateInfo {
+  current: string;
+  latest: string;
+  available: boolean;
+  notes: string[];
+  current_notes: string[];
+}

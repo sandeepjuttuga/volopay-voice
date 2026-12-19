@@ -265,3 +265,8 @@ tr:first-child td { border-top: none; }
 .steps .n { width: 24px; height: 24px; border-radius: 50%; background: var(--raise); border: 1px solid var(--line-strong); font-size: 12px; font-weight: 700; display: flex; align-items: center; justify-content: center; flex: none; }
 .steps .n.done { background: var(--accent); color: #fff; border: none; }
 .loading { padding: 32px; color: var(--muted); font-size: 14px; }
+
+.update-banner { display: flex; align-items: center; gap: 14px; max-width: 900px; margin-bottom: 18px; padding: 12px 12px 12px 14px; border-radius: 14px; border: 1px solid color-mix(in oklab, var(--accent) 35%, transparent); background: linear-gradient(120deg, var(--accent-soft), transparent 80%), var(--surface); }
+.bubble.small { width: 34px; height: 34px; border-radius: 10px; background: var(--grad); color: #fff; display: flex; align-items: center; justify-content: center; flex: none; }
+.whats-new { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); }
+.whats-new ul { margin: 8px 0 0; padding-left: 18px; color: var(--muted); font-size: 13px; line-height: 1.7; }

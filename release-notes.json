@@ -1,0 +1,15 @@
+{
+  "0.4.1": [
+    "Update notices: Yap tells you when a new version is out and installs it in one click",
+    "A clean black card while you dictate, with a preview of what was typed",
+    "History keeps 500 dictations, shows the app, and is searchable",
+    "Sidebar with labels, and Appearance moved into Settings"
+  ],
+  "0.4.0": [
+    "New name: Yap",
+    "Shortcuts page: any keys, combos or mouse buttons, with clash warnings",
+    "Hold Ctrl + Win to talk by default",
+    "Home shows words dictated, time saved, speed, streak and your top apps",
+    "Light, dark or match Windows, plus accent colours"
+  ]
+}

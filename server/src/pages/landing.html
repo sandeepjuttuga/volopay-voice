@@ -68,7 +68,7 @@ footer{border-top:1px solid var(--line);padding:28px 24px;text-align:center;font
         <a class="btn primary" href="/signup">Start yapping, it's free</a>
         <a class="btn ghost" href="/download/Yap-Setup.exe" data-icon="download">Download for Windows</a>
       </div>
-      <p class="note">Windows 10 and 11. Mac coming soon.</p>
+      <p class="note"><span id="ver"></span>Windows 10 and 11. Mac coming soon. Yap tells you when an update is out.</p>
     </div>
     <div class="demo" aria-label="Example of a dictation">
       <div class="said">“um so basically tell priya the oxso report is, no wait, will be ready by friday and uh we'll share it in the channel”</div>
@@ -108,6 +108,7 @@ footer{border-top:1px solid var(--line);padding:28px 24px;text-align:center;font
 <footer>{{APP}} · Your audio is turned into text and never stored.</footer>
 <script>
 /*LIB*/
+fetch("/latest.json", { cache: "no-store" }).then(function (r) { return r.ok ? r.json() : null; }).then(function (l) { if (l && l.version) document.getElementById("ver").textContent = "Version " + l.version + " · "; }).catch(function () {});
 </script>
 </body>
 </html>

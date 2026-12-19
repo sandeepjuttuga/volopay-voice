@@ -6,6 +6,7 @@ mod modes;
 mod paste;
 mod settings;
 mod team;
+mod update;
 
 use history::HistoryItem;
 use hotkey::HotkeyEvent;
@@ -466,6 +467,46 @@ async fn get_stats(state: tauri::State<'_, AppState>) -> Result<Option<serde_jso
 }
 
 #[tauri::command]
+async fn check_update(app: AppHandle) -> Result<update::UpdateInfo, String> {
+    let state = app.state::<AppState>();
+    let (info, _) = update::check(&state.http, team::DEFAULT_SERVER).await.map_err(|e| e.to_string())?;
+    Ok(info)
+}
+
+/// Downloads the newest installer and runs it; the installer closes Yap and reopens the new one.
+#[tauri::command]
+async fn install_update(app: AppHandle) -> Result<(), String> {
+    let state = app.state::<AppState>();
+    let (info, latest) = update::check(&state.http, team::DEFAULT_SERVER).await.map_err(|e| e.to_string())?;
+    if !info.available {
+        return Err("You already have the newest Yap".into());
+    }
+    update::download_and_run(&state.http, team::DEFAULT_SERVER, &latest).await.map_err(|e| e.to_string())?;
+    tokio::time::sleep(Duration::from_millis(800)).await;
+    app.exit(0);
+    Ok(())
+}
+
+/// Checks a minute after start and then every 6 hours; tells the window and the tray.
+fn spawn_update_check(app: AppHandle) {
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(Duration::from_secs(60)).await;
+        loop {
+            let http = app.state::<AppState>().http.clone();
+            if let Ok((info, _)) = update::check(&http, team::DEFAULT_SERVER).await {
+                if info.available {
+                    let _ = app.emit("update-available", info.clone());
+                    if let Some(tray) = app.tray_by_id("main") {
+                        let _ = tray.set_tooltip(Some(format!("Yap · update {} available", info.latest)));
+                    }
+                }
+            }
+            tokio::time::sleep(Duration::from_secs(6 * 60 * 60)).await;
+        }
+    });
+}
+
+#[tauri::command]
 fn open_url(url: String) -> Result<(), String> {
     if !url.starts_with(&format!("{}/", team::DEFAULT_SERVER)) {
         return Err("Not allowed".into());
@@ -554,6 +595,7 @@ pub fn run() {
 
             build_tray(app.handle())?;
             spawn_team_sync(app.handle().clone());
+            spawn_update_check(app.handle().clone());
 
             if first_run {
                 show_settings(app.handle());
@@ -585,6 +627,8 @@ pub fn run() {
             start_shortcut_capture,
             stop_shortcut_capture,
             cancel_dictation,
+            check_update,
+            install_update,
             open_yap,
             get_stats
         ])
@@ -599,10 +643,11 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let raw = CheckMenuItem::with_id(app, "raw", "Raw mode (no cleanup)", true, raw_on, None::<&str>)?;
     let settings = MenuItem::with_id(app, "settings", "Settings…", true, None::<&str>)?;
     let history = MenuItem::with_id(app, "history", "History…", true, None::<&str>)?;
+    let updates = MenuItem::with_id(app, "updates", "Check for updates…", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
     let sep = PredefinedMenuItem::separator(app)?;
     let sep2 = PredefinedMenuItem::separator(app)?;
-    let menu = Menu::with_items(app, &[&status, &sep, &raw, &sep2, &history, &settings, &quit])?;
+    let menu = Menu::with_items(app, &[&status, &sep, &raw, &sep2, &history, &settings, &updates, &quit])?;
 
     let raw_item = raw.clone();
     TrayIconBuilder::with_id("main")
@@ -622,6 +667,11 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
             "history" => {
                 show_settings(app);
                 let _ = app.emit_to("settings", "open-tab", "history");
+            }
+            "updates" => {
+                show_settings(app);
+                let _ = app.emit_to("settings", "open-tab", "settings");
+                let _ = app.emit_to("settings", "check-update", ());
             }
             "quit" => app.exit(0),
             _ => {}

@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { Icon, Logo } from "./icons";
 import ShortcutsPage, { Keys, Toggle } from "./Shortcuts";
-import { comboLabel, type AppMode, type DictEntry, type HistoryItem, type Settings, type Stats, type TeamStatus, type Theme } from "./types";
+import { comboLabel, type AppMode, type DictEntry, type HistoryItem, type Settings, type Stats, type TeamStatus, type Theme, type UpdateInfo } from "./types";
 
 type Tab = "home" | "shortcuts" | "dictionary" | "snippets" | "style" | "history" | "settings" | "account";
 const MAIN: { id: Tab; label: string; icon: string }[] = [
@@ -46,7 +46,18 @@ export default function SettingsApp() {
   const [team, setTeam] = useState<TeamStatus | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [slow, setSlow] = useState(false);
+  const [update, setUpdate] = useState<UpdateInfo | null>(null);
+  const [hideBanner, setHideBanner] = useState(false);
   useTheme(settings?.theme, settings?.accent);
+
+  useEffect(() => {
+    const t = setTimeout(() => invoke<UpdateInfo>("check_update").then(setUpdate, () => {}), 2500);
+    const off = listen<UpdateInfo>("update-available", (e) => setUpdate(e.payload));
+    return () => {
+      clearTimeout(t);
+      off.then((f) => f());
+    };
+  }, []);
 
   const reload = () => {
     // Retry for a few seconds in case the app is still starting up.
@@ -124,13 +135,16 @@ export default function SettingsApp() {
         </div>
       </nav>
       <main className="content">
+        {update?.available && !hideBanner && tab !== "settings" && (
+          <UpdateBanner info={update} onOpen={() => setTab("settings")} onClose={() => setHideBanner(true)} />
+        )}
         {tab === "home" && <Home settings={settings} team={team} hasKey={hasKey} go={setTab} />}
         {tab === "shortcuts" && <ShortcutsPage settings={settings} save={save} />}
         {tab === "dictionary" && <Dictionary settings={settings} save={save} team={team} />}
         {tab === "snippets" && <Snippets settings={settings} save={save} team={team} />}
         {tab === "style" && <Modes settings={settings} save={save} team={team} />}
         {tab === "history" && <History />}
-        {tab === "settings" && <General settings={settings} save={save} />}
+        {tab === "settings" && <General settings={settings} save={save} update={update} setUpdate={setUpdate} />}
         {tab === "account" && <Account settings={settings} save={save} hasKey={hasKey} team={team} onSaved={reload} />}
       </main>
     </div>
@@ -414,10 +428,89 @@ function Head({ title, sub, children }: { title: string; sub: string; children?:
 
 // ---------- Settings (general) ----------
 
-function General({ settings: s, save }: { settings: Settings; save: (s: Settings) => void }) {
+function UpdateBanner({ info, onOpen, onClose }: { info: UpdateInfo; onOpen: () => void; onClose: () => void }) {
+  return (
+    <div className="update-banner" role="status">
+      <span className="bubble small"><Icon name="sparkles" size={16} /></span>
+      <div style={{ flex: 1 }}>
+        <div className="row-label">Yap {info.latest} is out</div>
+        <div className="row-hint">{info.notes[0] ?? "A newer version is ready to install."}</div>
+      </div>
+      <button className="btn primary small" onClick={onOpen}>See what's new</button>
+      <button className="iconbtn" aria-label="Hide" onClick={onClose}><Icon name="x" size={15} /></button>
+    </div>
+  );
+}
+
+function About({ update, setUpdate }: { update: UpdateInfo | null; setUpdate: (u: UpdateInfo) => void }) {
+  const [busy, setBusy] = useState<"" | "check" | "install">("");
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const check = () => {
+    setBusy("check");
+    setMsg(null);
+    invoke<UpdateInfo>("check_update")
+      .then((u) => {
+        setUpdate(u);
+        if (!u.available) setMsg({ ok: true, text: "You have the newest Yap." });
+      }, (e) => setMsg({ ok: false, text: String(e) }))
+      .finally(() => setBusy(""));
+  };
+  useEffect(() => {
+    const off = listen("check-update", check);
+    return () => {
+      off.then((f) => f());
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const install = () => {
+    setBusy("install");
+    setMsg({ ok: true, text: "Downloading the update. The installer opens in a few seconds and Yap restarts." });
+    invoke("install_update").catch((e) => {
+      setMsg({ ok: false, text: String(e) });
+      setBusy("");
+    });
+  };
+  return (
+    <div className="card">
+      <div className="profile">
+        <Logo size={44} />
+        <div style={{ flex: 1 }}>
+          <div className="row-label" style={{ fontSize: 15 }}>Yap {__APP_VERSION__}</div>
+          <div className="row-hint">
+            {update?.available ? <>Version {update.latest} is ready to install.</> : "Yap checks for updates when it starts and every few hours."}
+          </div>
+        </div>
+        {update?.available ? (
+          <button className="btn primary" disabled={busy !== ""} onClick={install}>
+            {busy === "install" ? "Updating…" : `Update to ${update.latest}`}
+          </button>
+        ) : (
+          <button className="btn" disabled={busy !== ""} onClick={check}>
+            <Icon name="rotate" size={15} />
+            {busy === "check" ? "Checking…" : "Check for updates"}
+          </button>
+        )}
+      </div>
+      {msg && <p className={msg.ok ? "ok" : "error"} style={{ margin: "12px 0 0" }}>{msg.text}</p>}
+      {(update?.available ? update.notes : update?.current_notes ?? []).length > 0 && (
+        <div className="whats-new">
+          <div className="row-label">{update?.available ? `What's new in ${update.latest}` : `What's new in ${__APP_VERSION__}`}</div>
+          <ul>
+            {(update?.available ? update.notes : update!.current_notes).map((n) => (
+              <li key={n}>{n}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function General({ settings: s, save, update, setUpdate }: { settings: Settings; save: (s: Settings) => void; update: UpdateInfo | null; setUpdate: (u: UpdateInfo) => void }) {
   return (
     <div className="page">
       <Head title="Settings" sub="How Yap looks, hears you and types." />
+      <About update={update} setUpdate={setUpdate} />
       <h2>Appearance</h2>
       <Appearance settings={s} save={save} />
       <h2 style={{ marginTop: 6 }}>Dictation</h2>
@@ -468,7 +561,6 @@ function General({ settings: s, save }: { settings: Settings; save: (s: Settings
           <Toggle label="Keep history" checked={s.keep_history} onChange={(v) => save({ ...s, keep_history: v })} />
         </Row>
       </div>
-      <p className="faint small">Yap {__APP_VERSION__}</p>
     </div>
   );
 }

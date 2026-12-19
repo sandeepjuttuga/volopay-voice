@@ -87,6 +87,7 @@ export interface HistoryItem {
   at: string;
   ms: number;
   pasted: boolean;
+  app: string;
 }
 
 export type PillState =

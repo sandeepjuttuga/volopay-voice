@@ -1,10 +1,10 @@
-//! Last 50 dictations, text only, kept on this computer.
+//! Last 500 dictations, text only, kept on this computer.
 
 use chrono::{DateTime, Local};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
-const MAX_ITEMS: usize = 50;
+const MAX_ITEMS: usize = 500;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct HistoryItem {
@@ -13,6 +13,9 @@ pub struct HistoryItem {
     pub at: DateTime<Local>,
     pub ms: u64,
     pub pasted: bool,
+    /// The app it was typed into, e.g. "Slack" (empty for older entries).
+    #[serde(default)]
+    pub app: String,
 }
 
 fn path(data_dir: &Path) -> PathBuf {
@@ -34,7 +37,7 @@ pub fn push(data_dir: &Path, items: &mut Vec<HistoryItem>, item: HistoryItem) {
 
 pub fn save(data_dir: &Path, items: &[HistoryItem]) {
     let _ = std::fs::create_dir_all(data_dir);
-    if let Ok(json) = serde_json::to_string_pretty(items) {
+    if let Ok(json) = serde_json::to_string(items) {
         let _ = std::fs::write(path(data_dir), json);
     }
 }

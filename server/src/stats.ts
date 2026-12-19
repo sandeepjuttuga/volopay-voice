@@ -37,7 +37,7 @@ export async function stats(env: Env, accountId: string, tzOffset: number): Prom
       .bind(shift, accountId, Date.now() - 400 * DAY)
       .all<{ d: number; words: number }>(),
     env.DB.prepare(
-      `SELECT COALESCE(NULLIF(app, ''), 'Other') AS app, SUM(words) AS words
+      `SELECT COALESCE(NULLIF(app, ''), 'Not recorded yet') AS app, SUM(words) AS words
        FROM usage WHERE account_id = ? AND kind = 'stt' AND at >= ?
        GROUP BY 1 ORDER BY words DESC LIMIT 6`,
     )

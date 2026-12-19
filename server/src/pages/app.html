@@ -45,6 +45,7 @@ kbd{font:600 12px Inter,system-ui;background:var(--surface-solid);border:1px sol
     <button class="nav active" data-tab="home" data-icon="home" data-label="Home"><span class="sr-only">Home</span></button>
     <button class="nav" data-tab="dictionary" data-icon="book" data-label="Dictionary"><span class="sr-only">Dictionary</span></button>
     <button class="nav" data-tab="snippets" data-icon="zap" data-label="Snippets"><span class="sr-only">Snippets</span></button>
+    <button class="nav" data-tab="history" data-icon="clock" data-label="History"><span class="sr-only">History</span></button>
     <button class="nav" data-tab="account" data-icon="user" data-label="Account"><span class="sr-only">Account</span></button>
     <div class="foot">
       <span class="sr-only" id="who"></span>
@@ -124,6 +125,15 @@ kbd{font:600 12px Inter,system-ui;background:var(--surface-solid);border:1px sol
       </div>
     </section>
 
+    <section class="page" data-page="history" hidden>
+      <div><h1>History</h1><p class="sub">Every dictation, from all your computers: when, which app, and how many words. The words you said stay on your computer; open History in the {{APP}} app to read, search and copy them.</p></div>
+      <div class="card">
+        <input id="h-search" type="search" placeholder="Filter by app" aria-label="Filter by app" style="max-width:280px;margin-bottom:12px">
+        <div class="scroll"><table><thead><tr><th>When</th><th>App</th><th style="text-align:right">Words</th><th style="text-align:right">Spoken</th></tr></thead><tbody id="hist"></tbody></table></div>
+        <p class="muted small" id="h-more" hidden></p>
+      </div>
+    </section>
+
     <section class="page" data-page="account" hidden>
       <h1>Account</h1>
       <div class="card" style="flex-direction:row;align-items:center;gap:16px">
@@ -157,15 +167,42 @@ kbd{font:600 12px Inter,system-ui;background:var(--surface-solid);border:1px sol
 <script>
 /*LIB*/
 (function () {
-  var TABS = ["home", "dictionary", "snippets", "account"];
+  var TABS = ["home", "dictionary", "snippets", "history", "account"];
   function show(tab) {
     document.querySelectorAll(".side [data-tab]").forEach(function (b) { b.classList.toggle("active", b.getAttribute("data-tab") === tab); });
     document.querySelectorAll("[data-page]").forEach(function (p) { p.hidden = p.getAttribute("data-page") !== tab; });
     if (tab === "dictionary") loadWords();
     if (tab === "snippets") loadSnips();
     if (tab === "account") paintThemeSeg();
+    if (tab === "history") loadHistory();
     history.replaceState(null, "", "#" + tab);
   }
+  var histRows = [];
+  function paintHistory() {
+    var q = ($("h-search").value || "").trim().toLowerCase();
+    var body = $("hist"); body.textContent = "";
+    var rows = histRows.filter(function (r) { return !q || (r.app || "").toLowerCase().indexOf(q) >= 0; });
+    if (!rows.length) {
+      var tr = document.createElement("tr"), td = document.createElement("td");
+      td.colSpan = 4; td.className = "muted"; td.textContent = histRows.length ? "Nothing matches." : "No dictations yet. Hold Ctrl + Win in any app and talk.";
+      tr.appendChild(td); body.appendChild(tr); return;
+    }
+    rows.forEach(function (r) {
+      var tr = document.createElement("tr");
+      [new Date(r.at).toLocaleString(undefined, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }), r.app || "Unknown app", fmt(r.words), Math.max(1, Math.round(r.seconds)) + "s"].forEach(function (v, i) {
+        var td = document.createElement("td"); td.textContent = v; if (i >= 2) td.style.textAlign = "right"; if (i === 1 && !r.app) td.className = "muted"; tr.appendChild(td);
+      });
+      body.appendChild(tr);
+    });
+  }
+  function loadHistory() {
+    call("GET", "/api/history").then(function (r) {
+      histRows = r.items || [];
+      $("h-more").hidden = !r.more; $("h-more").textContent = "Showing your latest " + histRows.length + " dictations.";
+      paintHistory();
+    }).catch(function (e) { toast(e.message); });
+  }
+  $("h-search").addEventListener("input", paintHistory);
   function fmt(n) { return Number(n || 0).toLocaleString(); }
   function short(n) { return n >= 1000 ? (Math.round(n / 100) / 10) + "k" : String(n); }
   function hm(min) { var h = Math.floor(min / 60), m = min % 60; return h ? h + "h " + m + "m" : m + "m"; }
@@ -216,7 +253,7 @@ kbd{font:600 12px Inter,system-ui;background:var(--surface-solid);border:1px sol
       $("apps-empty").hidden = apps.length > 0;
       var bar = $("appbar"), list = $("applist"); bar.textContent = ""; list.textContent = "";
       apps.forEach(function (a, i) {
-        var c = a.app === "Other" ? "var(--faint)" : APP_COLORS[i % APP_COLORS.length];
+        var c = a.app === "Not recorded yet" ? "var(--faint)" : APP_COLORS[i % APP_COLORS.length];
         bar.appendChild(el("div", { style: "width:" + a.share + "%;background:" + c }));
         list.appendChild(el("li", null, [el("span", { class: "sw", style: "background:" + c }), el("span", { style: "flex:1", text: a.app }), el("span", { class: "pct", text: a.share + "%" })]));
       });

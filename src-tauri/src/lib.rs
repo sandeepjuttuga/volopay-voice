@@ -287,6 +287,7 @@ async fn process(app: &AppHandle, recording: audio::Recording, session: Session)
             at: chrono::Local::now(),
             ms: started.elapsed().as_millis() as u64,
             pasted,
+            app: modes::app_label(&session.focused),
         };
         let mut h = state.history.lock().unwrap();
         history::push(&state.data_dir, &mut h, item);

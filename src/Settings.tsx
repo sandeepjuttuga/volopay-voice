@@ -463,7 +463,7 @@ function General({ settings: s, save }: { settings: Settings; save: (s: Settings
         <Row label="Start Yap when I sign in to Windows" hint="Runs quietly in the tray">
           <Toggle label="Start when I sign in" checked={s.start_at_login} onChange={(v) => save({ ...s, start_at_login: v })} />
         </Row>
-        <Row label="Keep history" hint="Your last 50 dictations, text only, on this PC">
+        <Row label="Keep history" hint="Your dictations, text only, on this PC">
           <Toggle label="Keep history" checked={s.keep_history} onChange={(v) => save({ ...s, keep_history: v })} />
         </Row>
       </div>
@@ -655,6 +655,7 @@ function Modes({ settings: s, save, team }: { settings: Settings; save: (s: Sett
 function History() {
   const [items, setItems] = useState<HistoryItem[]>([]);
   const [copied, setCopied] = useState<number | null>(null);
+  const [q, setQ] = useState("");
   const load = () => invoke<HistoryItem[]>("get_history").then(setItems);
   useEffect(() => {
     load();
@@ -663,9 +664,18 @@ function History() {
       off.then((f) => f());
     };
   }, []);
+  const needle = q.trim().toLowerCase();
+  const shown = items
+    .map((h, i) => ({ h, i }))
+    .filter(({ h }) => !needle || h.text.toLowerCase().includes(needle) || (h.app || "").toLowerCase().includes(needle));
+  const copy = (h: HistoryItem, i: number) =>
+    navigator.clipboard.writeText(h.text).then(() => {
+      setCopied(i);
+      setTimeout(() => setCopied(null), 1500);
+    });
   return (
     <div className="page">
-      <Head title="History" sub="Your last 50 dictations, kept only on this PC.">
+      <Head title="History" sub="Everything you've dictated on this PC (last 500). The text never leaves this computer. Click one to copy it.">
         {items.length > 0 && (
           <button className="btn" onClick={() => invoke("clear_history").then(load)}>
             <Icon name="trash" size={15} />
@@ -673,23 +683,27 @@ function History() {
           </button>
         )}
       </Head>
+      {items.length > 0 && (
+        <input className="search" type="search" placeholder="Search your dictations" aria-label="Search your dictations" value={q} onChange={(e) => setQ(e.target.value)} />
+      )}
       {items.length === 0 && <div className="card empty">Nothing yet. Hold your shortcut in any app and talk.</div>}
+      {items.length > 0 && shown.length === 0 && <div className="card empty">No dictations match “{q}”.</div>}
       <ul className="history">
-        {items.map((h, i) => (
+        {shown.map(({ h, i }) => (
           <li key={i}>
-            <p>{h.text}</p>
-            <div className="meta">
-              <span>
-                {new Date(h.at).toLocaleString()} · {h.text.split(/\s+/).filter(Boolean).length} words · {(h.ms / 1000).toFixed(1)} s{h.pasted ? "" : " · not pasted"}
-              </span>
-              <button
-                className="link"
-                onClick={() => navigator.clipboard.writeText(h.text).then(() => { setCopied(i); setTimeout(() => setCopied(null), 1500); })}
-              >
-                <Icon name={copied === i ? "check" : "copy"} size={14} />
-                {copied === i ? "Copied" : "Copy"}
-              </button>
-            </div>
+            <button className="history-item" onClick={() => copy(h, i)} title="Copy">
+              <p>{h.text}</p>
+              <div className="meta">
+                <span>
+                  {new Date(h.at).toLocaleString(undefined, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}
+                  {h.app ? ` · ${h.app}` : ""} · {h.text.split(/\s+/).filter(Boolean).length} words{h.pasted ? "" : " · not pasted"}
+                </span>
+                <span className="copy-hint">
+                  <Icon name={copied === i ? "check" : "copy"} size={14} />
+                  {copied === i ? "Copied" : "Copy"}
+                </span>
+              </div>
+            </button>
           </li>
         ))}
       </ul>

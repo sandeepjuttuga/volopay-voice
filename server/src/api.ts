@@ -24,6 +24,14 @@ export async function api(req: Request, env: Env, path: string, url: URL): Promi
   // ----- me -----
   if (path === "/me" && req.method === "GET") return json(await mePayload(env, me));
   if (path === "/stats" && req.method === "GET") return json(await stats(env, me.id, Number(url.searchParams.get("tz") ?? 0)));
+  if (path === "/history" && req.method === "GET") {
+    // When, which app and how many words. The text itself is never sent to or stored on the server.
+    const rows = await env.DB.prepare(
+      "SELECT at, app, words, audio_seconds AS seconds FROM usage WHERE account_id = ? AND kind = 'stt' ORDER BY at DESC LIMIT 501",
+    ).bind(me.id).all<{ at: number; app: string | null; words: number; seconds: number }>();
+    const items = rows.results.slice(0, 500);
+    return json({ items, more: rows.results.length > 500 });
+  }
   if (path === "/me" && req.method === "POST") {
     const name = String(body.name || "").trim().slice(0, 80);
     if (name) await env.DB.prepare("UPDATE accounts SET name = ? WHERE id = ?").bind(name, me.id).run();

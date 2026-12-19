@@ -1,4 +1,9 @@
 {
+  "0.4.4": [
+    "Fix: dictation now works reliably without DevTools open",
+    "Compact recording pill — small, clean bar like Wispr",
+    "Fix: transcriptions and history now save correctly"
+  ],
   "0.4.3": [
     "Fix: shortcuts not working on some PCs. Yap now listens to the keyboard directly through Windows instead of a third-party library",
     "Yap ignores keys it types itself, so pasting never confuses your shortcut"

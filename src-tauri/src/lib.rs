@@ -82,21 +82,23 @@ enum Pill {
 }
 
 fn set_pill(app: &AppHandle, pill: Pill) {
-    let _ = app.emit_to("pill", "pill-state", pill.clone());
+    let _ = app.emit("pill-state", pill.clone());
     let Some(w) = app.get_webview_window("pill") else { return };
-    // The window is sized to the card for each state, so no invisible area blocks clicks.
-    let height = match &pill {
+    let (width, height) = match &pill {
         Pill::Hidden => {
             let _ = w.hide();
             return;
         }
-        Pill::Listening { .. } | Pill::Processing => 96.0,
-        Pill::Done { .. } | Pill::Problem { .. } => 136.0,
+        Pill::Problem { .. } => (320.0, 40.0),
+        _ => (200.0, 40.0),
     };
-    let _ = w.set_size(tauri::LogicalSize::new(392.0, height));
     let top = app.state::<AppState>().settings.lock().unwrap().pill_position == settings::PillPosition::Top;
-    place_pill(&w, top, 392.0, height);
-    let _ = w.show();
+    let w2 = w.clone();
+    std::thread::spawn(move || {
+        let _ = w2.set_size(tauri::LogicalSize::new(width, height));
+        place_pill(&w2, top, width, height);
+        let _ = w2.show();
+    });
 }
 
 /// Centre of the primary screen, above the taskbar or just below the top edge.
@@ -246,7 +248,7 @@ fn spawn_level_feed(app: AppHandle, level: Arc<std::sync::atomic::AtomicU32>) {
         if app.state::<AppState>().recorder.lock().unwrap().is_none() {
             break;
         }
-        let _ = app.emit_to("pill", "pill-level", level.load(Ordering::Relaxed));
+        let _ = app.emit("pill-level", level.load(Ordering::Relaxed));
     });
 }
 

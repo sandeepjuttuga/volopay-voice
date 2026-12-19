@@ -2,7 +2,7 @@
 //! rdev's hook also translates every key into text (ToUnicodeEx), which can break dead keys
 //! and stop seeing keys in some windows; this one only reads the key code.
 
-use std::sync::OnceLock;
+use std::sync::{mpsc, OnceLock};
 use windows_sys::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP};
@@ -14,7 +14,13 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 
 /// (pressed, key id, names) for every key or button we care about.
 type Handler = Box<dyn Fn(bool, String, Vec<&'static str>) + Send + Sync>;
-static HANDLER: OnceLock<Handler> = OnceLock::new();
+
+enum RawInput {
+    Key { down: bool, vk: u32 },
+    Mouse { down: bool, name: &'static str },
+}
+
+static SENDER: OnceLock<mpsc::Sender<RawInput>> = OnceLock::new();
 
 const LLKHF_INJECTED: u32 = 0x10;
 const LLMHF_INJECTED: u32 = 0x01;
@@ -72,17 +78,17 @@ pub fn vk_names(vk: u32) -> Vec<&'static str> {
 unsafe extern "system" fn keyboard_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     if code >= 0 {
         let k = &*(lparam as *const KBDLLHOOKSTRUCT);
-        // Ignore keys we (or other tools) typed, such as our own Ctrl+V.
         if k.flags & LLKHF_INJECTED == 0 {
             let down = match wparam as u32 {
                 WM_KEYDOWN | WM_SYSKEYDOWN => Some(true),
                 WM_KEYUP | WM_SYSKEYUP => Some(false),
                 _ => None,
             };
-            if let (Some(down), Some(h)) = (down, HANDLER.get()) {
-                let names = vk_names(k.vkCode);
-                if !names.is_empty() {
-                    h(down, format!("vk{}", k.vkCode), names);
+            if let Some(down) = down {
+                if !vk_names(k.vkCode).is_empty() {
+                    if let Some(tx) = SENDER.get() {
+                        let _ = tx.send(RawInput::Key { down, vk: k.vkCode });
+                    }
                 }
             }
         }
@@ -99,13 +105,15 @@ unsafe extern "system" fn mouse_proc(code: i32, wparam: WPARAM, lparam: LPARAM) 
                 WM_MBUTTONUP => Some((false, "MiddleClick")),
                 WM_XBUTTONDOWN | WM_XBUTTONUP => {
                     let which = (m.mouseData >> 16) & 0xFFFF;
-                    let name = if which == 1 { "Mouse4" } else { "Mouse5" };
+                    let name: &'static str = if which == 1 { "Mouse4" } else { "Mouse5" };
                     Some((wparam as u32 == WM_XBUTTONDOWN, name))
                 }
                 _ => None,
             };
-            if let (Some((down, name)), Some(h)) = (ev, HANDLER.get()) {
-                h(down, format!("btn-{name}"), vec![name]);
+            if let Some((down, name)) = ev {
+                if let Some(tx) = SENDER.get() {
+                    let _ = tx.send(RawInput::Mouse { down, name });
+                }
             }
         }
     }
@@ -114,9 +122,31 @@ unsafe extern "system" fn mouse_proc(code: i32, wparam: WPARAM, lparam: LPARAM) 
 
 /// Installs the hooks and runs the message loop on this thread. Returns only on failure.
 pub fn listen(handler: Handler) -> Result<(), String> {
-    if HANDLER.set(handler).is_err() {
+    let (tx, rx) = mpsc::channel::<RawInput>();
+    if SENDER.set(tx).is_err() {
         return Err("the keyboard listener was started twice".into());
     }
+
+    // Process events off the hook thread so the callback returns instantly.
+    std::thread::Builder::new()
+        .name("hook-dispatch".into())
+        .spawn(move || {
+            for input in rx {
+                match input {
+                    RawInput::Key { down, vk } => {
+                        let names = vk_names(vk);
+                        if !names.is_empty() {
+                            handler(down, format!("vk{vk}"), names);
+                        }
+                    }
+                    RawInput::Mouse { down, name } => {
+                        handler(down, format!("btn-{name}"), vec![name]);
+                    }
+                }
+            }
+        })
+        .map_err(|e| format!("failed to spawn hook-dispatch thread: {e}"))?;
+
     unsafe {
         let module = GetModuleHandleW(std::ptr::null());
         let kb = SetWindowsHookExW(WH_KEYBOARD_LL, Some(keyboard_proc), module, 0);

@@ -26,6 +26,12 @@ export default function ShortcutsPage({ settings: s, save }: { settings: Setting
   const rec = useRef<Recording | null>(null);
   rec.current = recording;
   const sc = s.shortcuts;
+  const scRef = useRef(sc);
+  scRef.current = sc;
+  const saveRef = useRef(save);
+  saveRef.current = save;
+  const settingsRef = useRef(s);
+  settingsRef.current = s;
 
   const apply = (next: Shortcuts) => save({ ...s, shortcuts: next });
 
@@ -36,20 +42,26 @@ export default function ShortcutsPage({ settings: s, save }: { settings: Setting
   };
 
   // The app records the keys itself (Win and mouse buttons never reach this window),
-  // then sends them back here.
+  // then sends them back here. Subscribe once to avoid losing events during re-renders.
   useEffect(() => {
     const off = listen<Combo | null>("shortcut-captured", (e) => {
       const r = rec.current;
       setRecording(null);
       if (!r || !e.payload) return;
-      const check = checkCombo(e.payload, r.action, sc, r.replacing);
-      if (!check) put(r.action, e.payload, r.replacing);
-      else setPending({ action: r.action, combo: e.payload, replacing: r.replacing, check });
+      const curSc = scRef.current;
+      const check = checkCombo(e.payload, r.action, curSc, r.replacing);
+      if (!check) {
+        const list = curSc[r.action];
+        const next = r.replacing ? list.map((c) => (sameCombo(c, r.replacing!) ? e.payload! : c)) : [...list, e.payload];
+        saveRef.current({ ...settingsRef.current, shortcuts: { ...curSc, [r.action]: next } });
+      } else {
+        setPending({ action: r.action, combo: e.payload, replacing: r.replacing, check });
+      }
     });
     return () => {
       off.then((f) => f());
     };
-  });
+  }, []);
 
   // While recording, keep keys from also doing things in this window (Alt menus, Tab focus).
   useEffect(() => {

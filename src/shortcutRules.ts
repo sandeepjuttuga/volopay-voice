@@ -17,7 +17,7 @@ export const DEFAULT_SHORTCUTS: Shortcuts = {
   edit_by_voice: [["Ctrl", "Alt"]],
   paste_last: [["Alt", "Shift", "V"]],
   cancel: [["Esc"]],
-  note_taking: [["Ctrl", "Shift", "N"]],
+  note_taking: [["F9"]],
 };
 
 /** What Windows or most apps already do with a combo. */

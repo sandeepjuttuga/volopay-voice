@@ -82,7 +82,7 @@ impl Default for Shortcuts {
             edit_by_voice: vec![combo(&["Ctrl", "Alt"])],
             paste_last: vec![combo(&["Alt", "Shift", "V"])],
             cancel: vec![combo(&["Esc"])],
-            note_taking: vec![combo(&["Ctrl", "Shift", "N"])],
+            note_taking: vec![combo(&["F9"])],
         }
     }
 }

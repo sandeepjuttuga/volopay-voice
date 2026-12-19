@@ -158,7 +158,7 @@ kbd{font:600 12px Inter,system-ui;background:var(--surface-solid);border:1px sol
     </section>
 
     <section class="page" data-page="notes" hidden>
-      <div><h1>Notes</h1><p class="sub">Record meetings and conversations, and get AI summaries with key points, decisions and action items. Press <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>N</kbd> to start and stop.</p></div>
+      <div><h1>Notes</h1><p class="sub">Record meetings and conversations, and get AI summaries with key points, decisions and action items. Press <kbd>F9</kbd> to start and stop.</p></div>
       <div class="card">
         <div style="display:flex;align-items:center;gap:14px">
           <span class="avatar" style="width:44px;height:44px;font-size:18px;border-radius:12px">🎙️</span>
@@ -171,7 +171,7 @@ kbd{font:600 12px Inter,system-ui;background:var(--surface-solid);border:1px sol
       <div class="card">
         <h2>How it works</h2>
         <ol class="steps">
-          <li><span class="n">1</span><div><b>Start recording</b><span class="d">Press <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>N</kbd>, or click Start in the Notes page. {{APP}} records your microphone.</span></div></li>
+          <li><span class="n">1</span><div><b>Start recording</b><span class="d">Press <kbd>F9</kbd>, or click Start in the Notes page. {{APP}} records your microphone.</span></div></li>
           <li><span class="n">2</span><div><b>Speak naturally</b><span class="d">Audio is transcribed every 30 seconds using Groq. You can dictate in other apps while recording.</span></div></li>
           <li><span class="n">3</span><div><b>Stop and get a summary</b><span class="d">Press the shortcut again. {{APP}} generates a summary with key points, decisions and action items.</span></div></li>
         </ol>
@@ -223,7 +223,7 @@ kbd{font:600 12px Inter,system-ui;background:var(--surface-solid);border:1px sol
     history.replaceState(null, "", "#" + tab);
   }
   var DEFAULT_PREFS = {
-    shortcuts: { push_to_talk: [["Ctrl", "Shift"]], hands_free: [["Ctrl", "Shift", "Space"]], double_tap_hands_free: true, edit_by_voice: [["Ctrl", "Alt"]], paste_last: [["Alt", "Shift", "V"]], cancel: [["Esc"]], note_taking: [["Ctrl", "Shift", "N"]] },
+    shortcuts: { push_to_talk: [["Ctrl", "Shift"]], hands_free: [["Ctrl", "Shift", "Space"]], double_tap_hands_free: true, edit_by_voice: [["Ctrl", "Alt"]], paste_last: [["Alt", "Shift", "V"]], cancel: [["Esc"]], note_taking: [["F9"]] },
     modes: [], modes_enabled: true,
   };
   var ACTIONS = [

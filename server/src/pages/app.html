@@ -46,14 +46,13 @@ kbd{font:600 12px Inter,system-ui;background:var(--surface-solid);border:1px sol
     <button class="nav" data-tab="dictionary" data-icon="book">Dictionary</button>
     <button class="nav" data-tab="snippets" data-icon="zap">Snippets</button>
     <button class="nav" data-tab="history" data-icon="clock">History</button>
-    <button class="nav" data-tab="account" data-icon="user">Account</button>
+    <button class="nav" data-tab="account" data-icon="settings">Settings</button>
     <div class="foot">
-      <button class="me-card" type="button" id="meCard" aria-label="Open your account">
+      <button class="me-card" type="button" id="meCard" aria-label="Open settings">
         <span class="me-avatar" id="meInitial" aria-hidden="true"></span>
         <span class="me-text"><span class="me-name" id="meName"></span><span class="me-email" id="who"></span></span>
       </button>
       <div class="foot-btns">
-        <button class="foot-btn theme-toggle labelled" type="button"></button>
         <button class="foot-btn" id="logout" type="button" data-icon="logout">Log out</button>
       </div>
     </div>
@@ -138,7 +137,7 @@ kbd{font:600 12px Inter,system-ui;background:var(--surface-solid);border:1px sol
     </section>
 
     <section class="page" data-page="account" hidden>
-      <h1>Account</h1>
+      <div><h1>Settings</h1><p class="sub">Your profile, how this website looks, and your computers.</p></div>
       <div class="card" style="flex-direction:row;align-items:center;gap:16px">
         <span class="avatar" id="avatar"></span>
         <form id="nameForm" style="flex:1;display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap">

@@ -417,7 +417,10 @@ function Head({ title, sub, children }: { title: string; sub: string; children?:
 function General({ settings: s, save }: { settings: Settings; save: (s: Settings) => void }) {
   return (
     <div className="page">
-      <Head title="Settings" sub="How Yap hears you and how it types." />
+      <Head title="Settings" sub="How Yap looks, hears you and types." />
+      <h2>Appearance</h2>
+      <Appearance settings={s} save={save} />
+      <h2 style={{ marginTop: 6 }}>Dictation</h2>
       <div className="card rows">
         <Row label="You speak" hint="Auto-detect handles Hinglish best">
           <select aria-label="Spoken language" value={s.language ?? ""} onChange={(e) => save({ ...s, language: e.target.value || null })}>
@@ -456,6 +459,7 @@ function General({ settings: s, save }: { settings: Settings; save: (s: Settings
           />
         </Row>
       </div>
+      <h2 style={{ marginTop: 6 }}>System</h2>
       <div className="card rows">
         <Row label="Start Yap when I sign in to Windows" hint="Runs quietly in the tray">
           <Toggle label="Start when I sign in" checked={s.start_at_login} onChange={(v) => save({ ...s, start_at_login: v })} />
@@ -793,7 +797,7 @@ function Account(props: { settings: Settings; save: (s: Settings) => void; hasKe
 
   return (
     <div className="page">
-      <Head title="Account" sub={team?.joined ? "Your profile, look and feel, and this computer." : "Sign in to start yapping. It's free."} />
+      <Head title="Account" sub={team?.joined ? "Your profile and sign-in on this computer." : "Sign in to start yapping. It's free."} />
       {team?.joined ? (
         <div className="card">
           <div className="profile">
@@ -828,8 +832,6 @@ function Account(props: { settings: Settings; save: (s: Settings) => void; hasKe
         </div>
       )}
 
-      <h2 style={{ marginTop: 6 }}>Appearance</h2>
-      <Appearance settings={settings} save={save} />
 
       {!team?.joined && (
         <div>

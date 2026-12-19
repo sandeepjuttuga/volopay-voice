@@ -104,23 +104,22 @@ export default function SettingsApp() {
 
   return (
     <div className="window">
-      <nav className="rail" aria-label="Sections">
-        <span className="logo">
-          <Logo size={36} />
-        </span>
+      <nav className="side" aria-label="Sections">
+        <div className="side-brand">
+          <Logo size={28} />
+          <span>Yap</span>
+        </div>
         {MAIN.map((t) => (
-          <RailButton key={t.id} {...t} active={tab === t.id} onClick={() => setTab(t.id)} />
+          <NavButton key={t.id} {...t} active={tab === t.id} onClick={() => setTab(t.id)} />
         ))}
-        <div className="rail-bottom">
-          <RailButton id="settings" label="Settings" icon="settings" active={tab === "settings"} onClick={() => setTab("settings")} />
-          <button
-            className={tab === "account" ? "avatar active" : "avatar"}
-            aria-label="Account"
-            aria-current={tab === "account" ? "page" : undefined}
-            title={hasKey ? "Account" : "Sign in"}
-            onClick={() => setTab("account")}
-          >
-            {hasKey ? initial : <Icon name="user" size={17} />}
+        <div className="side-bottom">
+          <NavButton id="settings" label="Settings" icon="settings" active={tab === "settings"} onClick={() => setTab("settings")} />
+          <button className={tab === "account" ? "side-account active" : "side-account"} aria-current={tab === "account" ? "page" : undefined} onClick={() => setTab("account")}>
+            <span className="avatar">{hasKey ? initial : <Icon name="user" size={15} />}</span>
+            <span className="side-account-text">
+              <span className="side-account-name">{hasKey ? name || "Account" : "Sign in"}</span>
+              <span className="side-account-sub">{hasKey ? "Account" : "Needed to start"}</span>
+            </span>
           </button>
         </div>
       </nav>
@@ -138,13 +137,11 @@ export default function SettingsApp() {
   );
 }
 
-function RailButton(p: { id: string; label: string; icon: string; active: boolean; onClick: () => void }) {
+function NavButton(p: { id: string; label: string; icon: string; active: boolean; onClick: () => void }) {
   return (
-    <button className={p.active ? "rail-btn active" : "rail-btn"} aria-label={p.label} aria-current={p.active ? "page" : undefined} onClick={p.onClick}>
-      <Icon name={p.icon} size={20} />
-      <span className="tip" aria-hidden="true">
-        {p.label}
-      </span>
+    <button className={p.active ? "nav active" : "nav"} aria-current={p.active ? "page" : undefined} onClick={p.onClick}>
+      <Icon name={p.icon} size={17} />
+      {p.label}
     </button>
   );
 }

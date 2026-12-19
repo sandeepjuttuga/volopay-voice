@@ -41,14 +41,14 @@ kbd{font:600 12px Inter,system-ui;background:var(--surface-solid);border:1px sol
 <body>
 <div class="shell">
   <nav class="side" aria-label="Sections">
-    <a class="brand" href="/app" aria-label="{{APP}} home"><span class="logo"></span></a>
-    <button class="nav active" data-tab="home" data-icon="home" data-label="Home"><span class="sr-only">Home</span></button>
-    <button class="nav" data-tab="dictionary" data-icon="book" data-label="Dictionary"><span class="sr-only">Dictionary</span></button>
-    <button class="nav" data-tab="snippets" data-icon="zap" data-label="Snippets"><span class="sr-only">Snippets</span></button>
-    <button class="nav" data-tab="history" data-icon="clock" data-label="History"><span class="sr-only">History</span></button>
-    <button class="nav" data-tab="account" data-icon="user" data-label="Account"><span class="sr-only">Account</span></button>
+    <a class="brand" href="/app"><span class="logo"></span>{{APP}}</a>
+    <button class="nav active" data-tab="home" data-icon="home">Home</button>
+    <button class="nav" data-tab="dictionary" data-icon="book">Dictionary</button>
+    <button class="nav" data-tab="snippets" data-icon="zap">Snippets</button>
+    <button class="nav" data-tab="history" data-icon="clock">History</button>
+    <button class="nav" data-tab="account" data-icon="user">Account</button>
     <div class="foot">
-      <span class="sr-only" id="who"></span>
+      <span class="muted small who" id="who"></span>
       <div class="foot-btns">
         <button class="iconbtn theme-toggle" type="button"></button>
         <button class="iconbtn" id="logout" type="button" aria-label="Log out" data-icon="logout"></button>

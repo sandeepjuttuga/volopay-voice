@@ -89,7 +89,7 @@ export default function Notes() {
       {noting && (
         <div className="note-recording-banner">
           <span className="rec" />
-          <span>Recording in progress… Press Ctrl+Shift+N or click Stop to finish.</span>
+          <span>Recording mic + system audio… Press F9 or click Stop to finish.</span>
         </div>
       )}
 
@@ -106,8 +106,7 @@ export default function Notes() {
 
       {items.length === 0 && !noting && (
         <div className="card empty">
-          No notes yet. Click Start recording or press Ctrl+Shift+N during a
-          meeting.
+          No notes yet. Click Start recording or press F9 during a meeting.
         </div>
       )}
       {items.length > 0 && shown.length === 0 && (
@@ -137,6 +136,7 @@ export default function Notes() {
                     </span>
                     <span className="note-dur">{fmtDuration(n.duration_secs)}</span>
                     {n.app && <span className="note-app">{n.app}</span>}
+                    {n.has_system_audio && <span className="note-badge">mic + system</span>}
                   </div>
                   <div className="note-meta-right">
                     <Icon name={open ? "chevron-up" : "chevron-down"} size={16} />

@@ -291,6 +291,7 @@ tr:first-child td { border-top: none; }
 .note-date { font-weight: 600; }
 .note-dur { color: var(--muted); }
 .note-app { color: var(--faint); font-size: 12px; }
+.note-badge { font-size: 11px; color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); padding: 1px 6px; border-radius: 4px; }
 .note-meta-right { color: var(--faint); }
 .note-body { padding: 0 16px 16px; border-top: 1px solid var(--line); }
 .note-section { margin-top: 14px; }

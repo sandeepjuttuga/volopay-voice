@@ -121,6 +121,7 @@ export interface NoteItem {
   transcript: string;
   summary: string | null;
   app: string;
+  has_system_audio?: boolean;
 }
 
 export interface UpdateInfo {

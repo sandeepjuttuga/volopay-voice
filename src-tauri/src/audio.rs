@@ -127,6 +127,147 @@ fn build_stream(
     Ok((stream, rate))
 }
 
+// ---------------------------------------------------------------------------
+// NoteRecorder: captures mic + system audio (WASAPI loopback) for the notetaker.
+// ---------------------------------------------------------------------------
+
+pub struct NoteRecorder {
+    stop_tx: mpsc::Sender<()>,
+    mic_samples: Arc<Mutex<Vec<f32>>>,
+    sys_samples: Arc<Mutex<Vec<f32>>>,
+    mic_rate: u32,
+    sys_rate: u32,
+    pub level: Arc<AtomicU32>,
+    handle: Option<JoinHandle<()>>,
+    pub has_loopback: bool,
+}
+
+impl NoteRecorder {
+    pub fn start() -> Result<Self> {
+        let mic_samples = Arc::new(Mutex::new(Vec::with_capacity(TARGET_RATE as usize * 30)));
+        let sys_samples = Arc::new(Mutex::new(Vec::with_capacity(TARGET_RATE as usize * 30)));
+        let level = Arc::new(AtomicU32::new(0));
+        let (stop_tx, stop_rx) = mpsc::channel::<()>();
+        let (ready_tx, ready_rx) = mpsc::channel::<Result<(u32, u32, bool)>>();
+
+        let ms = mic_samples.clone();
+        let ss = sys_samples.clone();
+        let l = level.clone();
+        let handle = std::thread::spawn(move || {
+            let mic = build_stream(ms, l);
+            let (mic_stream, mic_rate) = match mic {
+                Ok(v) => v,
+                Err(e) => { let _ = ready_tx.send(Err(e)); return; }
+            };
+            if let Err(e) = mic_stream.play() {
+                let _ = ready_tx.send(Err(anyhow!("could not start microphone: {e}")));
+                return;
+            }
+
+            let loopback = build_loopback_stream(ss);
+            let (sys_stream, sys_rate, has_lb) = match loopback {
+                Ok((stream, rate)) => {
+                    if let Err(e) = stream.play() {
+                        eprintln!("loopback play failed: {e}");
+                        (None, 0, false)
+                    } else {
+                        (Some(stream), rate, true)
+                    }
+                }
+                Err(e) => {
+                    eprintln!("loopback not available: {e}");
+                    (None, 0, false)
+                }
+            };
+
+            let _ = ready_tx.send(Ok((mic_rate, sys_rate, has_lb)));
+            let _ = stop_rx.recv();
+            drop(mic_stream);
+            drop(sys_stream);
+        });
+
+        let (mic_rate, sys_rate, has_loopback) = ready_rx
+            .recv()
+            .map_err(|_| anyhow!("note recorder thread ended early"))??;
+
+        Ok(Self { stop_tx, mic_samples, sys_samples, mic_rate, sys_rate, level, handle: Some(handle), has_loopback })
+    }
+
+    pub fn drain_samples(&self) -> (Vec<f32>, u32) {
+        let mic = std::mem::take(&mut *self.mic_samples.lock().unwrap());
+        if !self.has_loopback {
+            return (mic, self.mic_rate);
+        }
+        let sys = std::mem::take(&mut *self.sys_samples.lock().unwrap());
+        (mix_streams(&mic, self.mic_rate, &sys, self.sys_rate), TARGET_RATE)
+    }
+
+    pub fn stop(mut self) -> Recording {
+        let _ = self.stop_tx.send(());
+        if let Some(h) = self.handle.take() {
+            let _ = h.join();
+        }
+        let mic = std::mem::take(&mut *self.mic_samples.lock().unwrap());
+        if !self.has_loopback {
+            return Recording { samples: mic, sample_rate: self.mic_rate };
+        }
+        let sys = std::mem::take(&mut *self.sys_samples.lock().unwrap());
+        Recording { samples: mix_streams(&mic, self.mic_rate, &sys, self.sys_rate), sample_rate: TARGET_RATE }
+    }
+}
+
+fn build_loopback_stream(
+    samples: Arc<Mutex<Vec<f32>>>,
+) -> Result<(cpal::Stream, u32)> {
+    let host = cpal::default_host();
+    let device = host
+        .default_output_device()
+        .ok_or_else(|| anyhow!("no output device found for loopback"))?;
+    let config = device.default_output_config()?;
+    let rate = config.sample_rate().0;
+    let channels = config.channels() as usize;
+    let err_fn = |e| eprintln!("loopback error: {e}");
+
+    macro_rules! loopback {
+        ($t:ty, $conv:expr) => {{
+            let s = samples.clone();
+            device.build_input_stream(
+                &config.clone().into(),
+                move |data: &[$t], _: &cpal::InputCallbackInfo| {
+                    let mut buf = s.lock().unwrap();
+                    for frame in data.chunks(channels) {
+                        let sum: f32 = frame.iter().map(|v| $conv(*v)).sum();
+                        buf.push(sum / channels as f32);
+                    }
+                },
+                err_fn,
+                None,
+            )?
+        }};
+    }
+
+    let stream = match config.sample_format() {
+        cpal::SampleFormat::F32 => loopback!(f32, |v: f32| v),
+        cpal::SampleFormat::I16 => loopback!(i16, |v: i16| v as f32 / i16::MAX as f32),
+        cpal::SampleFormat::U16 => loopback!(u16, |v: u16| (v as f32 - 32768.0) / 32768.0),
+        other => return Err(anyhow!("unsupported loopback format {other:?}")),
+    };
+    Ok((stream, rate))
+}
+
+fn mix_streams(mic: &[f32], mic_rate: u32, sys: &[f32], sys_rate: u32) -> Vec<f32> {
+    let mic16 = resample_linear(mic, mic_rate, TARGET_RATE);
+    let sys16 = resample_linear(sys, sys_rate, TARGET_RATE);
+    let len = mic16.len().max(sys16.len());
+    (0..len)
+        .map(|i| {
+            let m = mic16.get(i).copied().unwrap_or(0.0);
+            let s = sys16.get(i).copied().unwrap_or(0.0);
+            (m + s).clamp(-1.0, 1.0)
+        })
+        .collect()
+}
+
 /// Resample to 16 kHz mono and encode as a 16-bit WAV, which is what Whisper expects.
 pub fn to_wav_16k(rec: &Recording) -> Result<Vec<u8>> {
     let resampled = resample_linear(&rec.samples, rec.sample_rate, TARGET_RATE);

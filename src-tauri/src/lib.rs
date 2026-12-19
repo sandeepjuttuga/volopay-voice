@@ -41,7 +41,7 @@ pub struct AppState {
     config_dir: PathBuf,
     data_dir: PathBuf,
     notes: Mutex<Vec<NoteItem>>,
-    note_recorder: Mutex<Option<audio::Recorder>>,
+    note_recorder: Mutex<Option<audio::NoteRecorder>>,
     note_session: Mutex<Option<NoteSessionActive>>,
     note_stop_tx: Mutex<Option<tokio::sync::oneshot::Sender<()>>>,
     meeting_detected: Mutex<bool>,
@@ -139,6 +139,7 @@ struct NoteSessionActive {
     started_at: chrono::DateTime<chrono::Local>,
     app: String,
     chunks: Arc<Mutex<Vec<String>>>,
+    has_system_audio: bool,
 }
 
 fn start_note_session(app: &AppHandle) {
@@ -147,7 +148,7 @@ fn start_note_session(app: &AppHandle) {
         stop_note_session(app.clone());
         return;
     }
-    let recorder = match audio::Recorder::start() {
+    let recorder = match audio::NoteRecorder::start() {
         Ok(r) => r,
         Err(e) => {
             set_pill(app, Pill::Problem { message: format!("Mic: {e}") });
@@ -155,6 +156,7 @@ fn start_note_session(app: &AppHandle) {
             return;
         }
     };
+    let has_loopback = recorder.has_loopback;
     let id = format!("note-{}", chrono::Local::now().format("%Y%m%d-%H%M%S"));
     let focused = modes::focused_app();
     let chunks: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
@@ -163,6 +165,7 @@ fn start_note_session(app: &AppHandle) {
         started_at: chrono::Local::now(),
         app: modes::app_label(&focused),
         chunks: chunks.clone(),
+        has_system_audio: has_loopback,
     };
     *state.note_recorder.lock().unwrap() = Some(recorder);
     *state.note_session.lock().unwrap() = Some(session);
@@ -272,6 +275,7 @@ fn stop_note_session(app: AppHandle) {
             transcript,
             summary,
             app: session.app,
+            has_system_audio: session.has_system_audio,
         };
         let mut n = state.notes.lock().unwrap();
         notes::push(&state.data_dir, &mut n, item);

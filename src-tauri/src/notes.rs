@@ -15,6 +15,8 @@ pub struct NoteItem {
     pub transcript: String,
     pub summary: Option<String>,
     pub app: String,
+    #[serde(default)]
+    pub has_system_audio: bool,
 }
 
 fn path(data_dir: &Path) -> PathBuf {

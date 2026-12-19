@@ -52,6 +52,8 @@ pub struct Shortcuts {
     pub paste_last: Vec<Combo>,
     /// Throw away the current recording.
     pub cancel: Vec<Combo>,
+    /// Start/stop a note-taking session.
+    pub note_taking: Vec<Combo>,
 }
 
 fn combo(keys: &[&str]) -> Combo {
@@ -65,6 +67,7 @@ impl Shortcuts {
             push_to_talk: vec![combo(&["Ctrl", "Win"])],
             hands_free: vec![combo(&["Ctrl", "Win", "Space"])],
             edit_by_voice: vec![combo(&["Shift", "Ctrl", "Win"])],
+            note_taking: vec![combo(&["Ctrl", "Shift", "N"])],
             ..Self::default()
         }
     }
@@ -79,6 +82,7 @@ impl Default for Shortcuts {
             edit_by_voice: vec![combo(&["Ctrl", "Alt"])],
             paste_last: vec![combo(&["Alt", "Shift", "V"])],
             cancel: vec![combo(&["Esc"])],
+            note_taking: vec![combo(&["Ctrl", "Shift", "N"])],
         }
     }
 }

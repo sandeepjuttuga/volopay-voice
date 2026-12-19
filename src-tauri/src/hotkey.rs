@@ -26,10 +26,14 @@ pub enum HotkeyEvent {
     Finish,
     Cancel,
     PasteLast,
+    /// Toggle note-taking session on/off.
+    NoteToggle,
     /// The keys pressed while Settings was recording a new shortcut (None: cancelled with Esc).
     Captured(Option<Combo>),
     /// For the key tester: the keys held now, and what Yap did, if anything.
     Seen(Vec<String>, Option<String>),
+    /// Toggle note-taking on / off.
+    NoteToggle,
     /// The keyboard listener couldn't start.
     ListenerFailed(String),
 }
@@ -49,6 +53,7 @@ enum Action {
     EditByVoice,
     PasteLast,
     Cancel,
+    NoteTaking,
 }
 
 #[derive(Debug, Clone)]
@@ -90,6 +95,8 @@ impl Engine {
             (Action::EditByVoice, &sc.edit_by_voice),
             (Action::PasteLast, &sc.paste_last),
             (Action::Cancel, &sc.cancel),
+            (Action::NoteTaking, &sc.note_taking),
+            (Action::NoteTaking, &sc.note_taking),
         ] {
             for c in list {
                 v.push((action, c));
@@ -151,6 +158,7 @@ impl Engine {
                 out.push(HotkeyEvent::Start);
             }
             (Mode::Idle, Some((Action::PasteLast, _))) => out.push(HotkeyEvent::PasteLast),
+            (Mode::Idle, Some((Action::NoteTaking, _))) => out.push(HotkeyEvent::NoteToggle),
             (Mode::Idle, _) => {}
 
             (Mode::Holding { .. }, Some((Action::HandsFree, _))) => self.mode = Mode::HandsFree,

@@ -66,6 +66,17 @@ impl Recorder {
         Ok(Self { stop_tx, samples, sample_rate, level, handle: Some(handle) })
     }
 
+    /// Take the samples collected so far without stopping the recording.
+    pub fn drain_samples(&self) -> (Vec<f32>, u32) {
+        let drained = std::mem::take(&mut *self.samples.lock().unwrap());
+        (drained, self.sample_rate)
+    }
+
+    pub fn drain_samples(&self) -> (Vec<f32>, u32) {
+        let samples = std::mem::take(&mut *self.samples.lock().unwrap());
+        (samples, self.sample_rate)
+    }
+
     pub fn stop(mut self) -> Recording {
         let _ = self.stop_tx.send(());
         if let Some(h) = self.handle.take() {

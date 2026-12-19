@@ -1,4 +1,10 @@
 {
+  "0.5.0": [
+    "Notes: record meetings and conversations, get AI summaries with key decisions and action items",
+    "Shortcut Ctrl+Shift+N to start and stop note-taking from anywhere",
+    "Notes page in the sidebar with searchable list, expandable transcripts and summaries",
+    "Fix: no more horizontal or vertical scroll on the main window"
+  ],
   "0.4.4": [
     "Fix: dictation now works reliably without DevTools open",
     "Compact recording pill — small, clean bar like Wispr",

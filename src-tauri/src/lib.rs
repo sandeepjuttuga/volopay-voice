@@ -3,6 +3,7 @@ mod groq;
 mod history;
 mod hotkey;
 mod modes;
+mod notes;
 mod paste;
 mod settings;
 mod team;
@@ -12,6 +13,7 @@ mod winhook;
 
 use history::HistoryItem;
 use hotkey::HotkeyEvent;
+use notes::NoteItem;
 use serde::Serialize;
 use settings::Settings;
 use std::path::PathBuf;
@@ -38,6 +40,10 @@ pub struct AppState {
     http: reqwest::Client,
     config_dir: PathBuf,
     data_dir: PathBuf,
+    notes: Mutex<Vec<NoteItem>>,
+    note_recorder: Mutex<Option<audio::Recorder>>,
+    note_session: Mutex<Option<NoteSessionActive>>,
+    note_stop_tx: Mutex<Option<tokio::sync::oneshot::Sender<()>>>,
 }
 
 #[derive(Clone, Debug)]
@@ -127,6 +133,150 @@ fn hide_pill_later(app: AppHandle, after: Duration) {
     });
 }
 
+struct NoteSessionActive {
+    id: String,
+    started_at: chrono::DateTime<chrono::Local>,
+    app: String,
+    chunks: Arc<Mutex<Vec<String>>>,
+}
+
+fn start_note_session(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    if state.note_session.lock().unwrap().is_some() {
+        stop_note_session(app.clone());
+        return;
+    }
+    let recorder = match audio::Recorder::start() {
+        Ok(r) => r,
+        Err(e) => {
+            set_pill(app, Pill::Problem { message: format!("Mic: {e}") });
+            hide_pill_later(app.clone(), Duration::from_secs(4));
+            return;
+        }
+    };
+    let id = format!("note-{}", chrono::Local::now().format("%Y%m%d-%H%M%S"));
+    let focused = modes::focused_app();
+    let chunks: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+    let session = NoteSessionActive {
+        id: id.clone(),
+        started_at: chrono::Local::now(),
+        app: modes::app_label(&focused),
+        chunks: chunks.clone(),
+    };
+    *state.note_recorder.lock().unwrap() = Some(recorder);
+    *state.note_session.lock().unwrap() = Some(session);
+
+    let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
+    *state.note_stop_tx.lock().unwrap() = Some(stop_tx);
+
+    let app2 = app.clone();
+    tauri::async_runtime::spawn(async move {
+        spawn_note_chunker(app2, chunks, stop_rx).await;
+    });
+    let _ = app.emit("note-state", true);
+}
+
+async fn spawn_note_chunker(
+    app: AppHandle,
+    chunks: Arc<Mutex<Vec<String>>>,
+    mut stop_rx: tokio::sync::oneshot::Receiver<()>,
+) {
+    let mut interval = tokio::time::interval(Duration::from_secs(30));
+    interval.tick().await; // first tick is immediate, skip it
+    loop {
+        tokio::select! {
+            _ = interval.tick() => {
+                transcribe_chunk(&app, &chunks).await;
+            }
+            _ = &mut stop_rx => break,
+        }
+    }
+}
+
+async fn transcribe_chunk(app: &AppHandle, chunks: &Arc<Mutex<Vec<String>>>) {
+    let state = app.state::<AppState>();
+    let recorder_guard = state.note_recorder.lock().unwrap();
+    let Some(ref recorder) = *recorder_guard else { return };
+    let (samples, sample_rate) = recorder.drain_samples();
+    drop(recorder_guard);
+    if samples.is_empty() {
+        return;
+    }
+    let rec = audio::Recording { samples, sample_rate };
+    if rec.seconds() < 0.5 {
+        return;
+    }
+    let settings = state.effective_settings();
+    let Some(auth) = settings::auth(&settings) else { return };
+    let wav = match audio::to_wav_16k(&rec) {
+        Ok(w) => w,
+        Err(_) => return,
+    };
+    if let Ok(text) = groq::transcribe(&state.http, &auth, &settings, wav, "").await {
+        if !text.is_empty() {
+            chunks.lock().unwrap().push(text);
+        }
+    }
+}
+
+fn stop_note_session(app: AppHandle) {
+    let state = app.state::<AppState>();
+    if let Some(tx) = state.note_stop_tx.lock().unwrap().take() {
+        let _ = tx.send(());
+    }
+    let recorder = state.note_recorder.lock().unwrap().take();
+    let session = state.note_session.lock().unwrap().take();
+    let _ = app.emit("note-state", false);
+    let Some(session) = session else { return };
+    let Some(recorder) = recorder else { return };
+
+    tauri::async_runtime::spawn(async move {
+        let recording = recorder.stop();
+        let state = app.state::<AppState>();
+        let settings = state.effective_settings();
+        let auth = settings::auth(&settings);
+
+        // Transcribe any remaining audio
+        let mut all_chunks = session.chunks.lock().unwrap().clone();
+        if recording.seconds() > 0.5 {
+            if let (Some(ref auth), Ok(wav)) = (&auth, audio::to_wav_16k(&recording)) {
+                if let Ok(text) = groq::transcribe(&state.http, auth, &settings, wav, "").await {
+                    if !text.is_empty() {
+                        all_chunks.push(text);
+                    }
+                }
+            }
+        }
+
+        let transcript = all_chunks.join(" ");
+        if transcript.trim().is_empty() {
+            return;
+        }
+
+        // Summarise
+        let summary = if let Some(ref auth) = auth {
+            groq::summarize_notes(&state.http, auth, &settings, &transcript).await.ok()
+        } else {
+            None
+        };
+
+        let ended_at = chrono::Local::now();
+        let duration = (ended_at - session.started_at).num_seconds().max(0) as u64;
+        let item = NoteItem {
+            id: session.id,
+            started_at: session.started_at,
+            ended_at,
+            duration_secs: duration,
+            transcript,
+            summary,
+            app: session.app,
+        };
+        let mut n = state.notes.lock().unwrap();
+        notes::push(&state.data_dir, &mut n, item);
+        let _ = app.emit("notes-changed", ());
+    });
+}
+
 fn on_hotkey(app: &AppHandle, ev: HotkeyEvent) {
     let state = app.state::<AppState>();
     match ev {
@@ -188,6 +338,14 @@ fn on_hotkey(app: &AppHandle, ev: HotkeyEvent) {
         }
         HotkeyEvent::Captured(combo) => {
             let _ = app.emit_to("settings", "shortcut-captured", combo);
+        }
+        HotkeyEvent::NoteToggle => {
+            let is_noting = state.note_session.lock().unwrap().is_some();
+            if is_noting {
+                stop_note_session(app.clone());
+            } else {
+                start_note_session(app);
+            }
         }
         HotkeyEvent::Cancel => {
             if let Some(r) = state.recorder.lock().unwrap().take() {
@@ -613,6 +771,33 @@ fn clear_history(state: tauri::State<AppState>) {
     history::save(&state.data_dir, &h);
 }
 
+#[tauri::command]
+fn get_notes(state: tauri::State<AppState>) -> Vec<notes::NoteItem> {
+    state.notes.lock().unwrap().clone()
+}
+
+#[tauri::command]
+fn delete_note(state: tauri::State<AppState>, id: String) {
+    let mut n = state.notes.lock().unwrap();
+    notes::delete(&state.data_dir, &mut n, &id);
+}
+
+#[tauri::command]
+fn start_note_cmd(app: AppHandle) {
+    start_note_session(&app);
+}
+
+#[tauri::command]
+fn stop_note_cmd(app: AppHandle) {
+    stop_note_session(app);
+}
+
+#[tauri::command]
+fn is_noting(state: tauri::State<AppState>) -> bool {
+    state.note_session.lock().unwrap().is_some()
+}
+
+
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_settings(app)))
@@ -627,11 +812,15 @@ pub fn run() {
 
             app.manage(AppState {
                 history: Mutex::new(history::load(&data_dir)),
+                notes: Mutex::new(notes::load(&data_dir)),
                 settings: Mutex::new(settings),
                 shortcuts: shortcuts.clone(),
                 keys: keys.clone(),
                 recorder: Mutex::new(None),
                 session: Mutex::new(None),
+                note_session: Mutex::new(None),
+                note_recorder: Mutex::new(None),
+                note_stop_tx: Mutex::new(None),
                 team: Mutex::new(team::TeamConfig::default()),
                 http: groq::client(),
                 config_dir,
@@ -692,7 +881,12 @@ pub fn run() {
             check_update,
             install_update,
             open_yap,
-            get_stats
+            get_stats,
+            get_notes,
+            delete_note,
+            start_note_cmd,
+            stop_note_cmd,
+            is_noting
         ])
         .run(tauri::generate_context!())
         .expect("error while running Yap");
@@ -704,12 +898,13 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let status = MenuItem::with_id(app, "status", format!("Yap · hold {ptt}"), false, None::<&str>)?;
     let raw = CheckMenuItem::with_id(app, "raw", "Raw mode (no cleanup)", true, raw_on, None::<&str>)?;
     let settings = MenuItem::with_id(app, "settings", "Settings…", true, None::<&str>)?;
+    let notes_item = MenuItem::with_id(app, "notes", "Notes…", true, None::<&str>)?;
     let history = MenuItem::with_id(app, "history", "History…", true, None::<&str>)?;
     let updates = MenuItem::with_id(app, "updates", "Check for updates…", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
     let sep = PredefinedMenuItem::separator(app)?;
     let sep2 = PredefinedMenuItem::separator(app)?;
-    let menu = Menu::with_items(app, &[&status, &sep, &raw, &sep2, &history, &settings, &updates, &quit])?;
+    let menu = Menu::with_items(app, &[&status, &sep, &raw, &sep2, &notes_item, &history, &settings, &updates, &quit])?;
 
     let raw_item = raw.clone();
     TrayIconBuilder::with_id("main")
@@ -726,6 +921,10 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
                 let _ = app.emit("settings-changed", ());
             }
             "settings" => show_settings(app),
+            "notes" => {
+                show_settings(app);
+                let _ = app.emit_to("settings", "open-tab", "notes");
+            }
             "history" => {
                 show_settings(app);
                 let _ = app.emit_to("settings", "open-tab", "history");

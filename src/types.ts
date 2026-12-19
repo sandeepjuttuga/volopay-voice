@@ -12,6 +12,7 @@ export interface Shortcuts {
   edit_by_voice: Combo[];
   paste_last: Combo[];
   cancel: Combo[];
+  note_taking: Combo[];
 }
 export type ShortcutAction = Exclude<keyof Shortcuts, "double_tap_hands_free">;
 
@@ -111,6 +112,16 @@ const KEY_LABELS: Record<string, string> = {
 };
 export const keyLabel = (k: string) => KEY_LABELS[k] ?? k;
 export const comboLabel = (c: Combo) => c.map(keyLabel).join(" + ");
+
+export interface NoteItem {
+  id: string;
+  started_at: string;
+  ended_at: string;
+  duration_secs: number;
+  transcript: string;
+  summary: string | null;
+  app: string;
+}
 
 export interface UpdateInfo {
   current: string;

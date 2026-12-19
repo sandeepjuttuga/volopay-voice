@@ -219,6 +219,38 @@ pub fn system_prompt(settings: &Settings) -> String {
     )
 }
 
+/// Summarise a note-taking transcript into bullet points.
+pub async fn summarize_notes(
+    http: &reqwest::Client,
+    auth: &Auth,
+    settings: &Settings,
+    transcript: &str,
+) -> Result<String> {
+    let system = "You summarise meeting and note-taking transcripts.\n\
+        Return a concise summary with these sections:\n\
+        - **Key Points** (bullet list)\n\
+        - **Decisions** (bullet list, skip if none)\n\
+        - **Action Items** (bullet list, skip if none)\n\
+        Keep it short and factual. Use Markdown formatting.";
+    chat(http, auth, settings, system, &format!("<transcript>\n{transcript}\n</transcript>")).await
+}
+
+pub async fn summarize_notes(
+    http: &reqwest::Client,
+    auth: &Auth,
+    settings: &Settings,
+    transcript: &str,
+) -> Result<String> {
+    let system = "You summarize meeting and note-taking transcripts.\n\
+        Produce a concise summary with these sections:\n\
+        ## Key Points\n- bullet points of the main topics discussed\n\n\
+        ## Decisions\n- any decisions that were made\n\n\
+        ## Action Items\n- tasks or follow-ups mentioned, with who is responsible if stated\n\n\
+        If a section has nothing, omit it. Keep it short and factual. Use Markdown.";
+    let user = format!("<transcript>\n{transcript}\n</transcript>");
+    chat(http, auth, settings, system, &user).await
+}
+
 fn error_text(body: &serde_json::Value) -> String {
     body["error"]["message"]
         .as_str()
